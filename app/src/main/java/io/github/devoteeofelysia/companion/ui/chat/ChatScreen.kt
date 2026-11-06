@@ -1,0 +1,661 @@
+package io.github.devoteeofelysia.companion.ui.chat
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.R
+import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    onOpenDrawer: () -> Unit = {},
+    listState: LazyListState,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as CompanionApp
+    val viewModel: ChatViewModel = viewModel(factory = ChatViewModelFactory(app.container))
+    val state by viewModel.ui.collectAsStateWithLifecycle()
+
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val pendingGreeting by remember { app.container.settings.pendingGreeting }
+        .collectAsStateWithLifecycle(initialValue = null)
+    var showKeyDialog by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var testMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.hasKey) {
+        if (!state.hasKey) showKeyDialog = true
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Text(
+                        text = "爱莉希雅 · 陪伴",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onOpenDrawer) {
+                        Text(text = "☰", style = MaterialTheme.typography.titleLarge)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.primary,
+                ),
+            )
+        },
+        bottomBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+            ) {
+                ChatInputBar(state = state, viewModel = viewModel)
+            }
+        },
+    ) { inner ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner)
+        ) {
+            state.error?.let { message ->
+                ErrorBanner(message = message, onDismiss = viewModel::dismissError)
+            }
+            pendingGreeting?.let { greeting ->
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "爱莉希雅给你留了句话：$greeting",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        TextButton(onClick = {
+                            scope.launch { app.container.settings.setPendingGreeting(null) }
+                        }) { Text("知道了") }
+                    }
+                }
+            }
+            if (state.messages.isEmpty()) {
+                EmptyChatState(modifier = Modifier.fillMaxSize())
+            } else {
+                MessageList(
+                    state = state,
+                    listState = listState,
+                    onCopy = { clipboard.setText(AnnotatedString(it)) },
+                    onDelete = viewModel::deleteMessage,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    if (showKeyDialog) {
+        ApiKeyDialog(
+            hasKey = state.hasKey,
+            testing = testing,
+            testMessage = testMessage,
+            onDismiss = {
+                showKeyDialog = false
+                testMessage = null
+            },
+            onSave = { key ->
+                viewModel.saveKey(key)
+                testMessage = null
+                showKeyDialog = false
+            },
+            onTest = { key ->
+                viewModel.saveKey(key)
+                testing = true
+                testMessage = null
+                scope.launch {
+                    val result = app.container.client.testConnection(state.model)
+                    testing = false
+                    testMessage = result.fold(
+                        onSuccess = { "连接成功♪" },
+                        onFailure = { it.message ?: "连接失败" },
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ChatInputBar(state: ChatUiState, viewModel: ChatViewModel) {
+    val last = state.messages.lastOrNull()
+    val canRetry = !state.streaming && last?.role == "assistant" &&
+        (last.status == "error" || last.status == "interrupted")
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            if (canRetry) {
+                TextButton(onClick = viewModel::retry) {
+                    Text("重试上一条")
+                }
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                OutlinedTextField(
+                    value = state.input,
+                    onValueChange = viewModel::onInputChange,
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("和爱莉希雅说点什么…") },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(22.dp),
+                    enabled = !state.streaming,
+                )
+                Spacer(Modifier.width(8.dp))
+                if (state.streaming) {
+                    FilledTonalButton(onClick = viewModel::stop) {
+                        Text("停止")
+                    }
+                } else {
+                    Button(
+                        onClick = viewModel::send,
+                        enabled = state.input.isNotBlank() && state.hasKey,
+                    ) {
+                        Text("发送")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatCost(value: Double): String =
+    if (value < 0.01) "¥%.4f".format(value) else "¥%.2f".format(value)
+
+@Composable
+private fun MessageList(
+    state: ChatUiState,
+    listState: LazyListState,
+    onCopy: (String) -> Unit,
+    onDelete: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bubbles = remember(state.messages) { buildBubbles(state.messages) }
+    var initialized by remember { mutableStateOf(false) }
+
+    // 键盘弹出时把列表顶到最后一条，像微信那样跟着键盘走
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    LaunchedEffect(imeBottom) {
+        if (imeBottom > 0 && bubbles.isNotEmpty()) {
+            listState.animateScrollToItem(bubbles.lastIndex)
+        }
+    }
+
+    LaunchedEffect(bubbles.size, bubbles.lastOrNull()?.text?.length) {
+        if (bubbles.isEmpty()) return@LaunchedEffect
+        val last = bubbles.lastIndex
+        val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (!initialized) {
+            initialized = true
+            // 从别的页面回来时保留原来的位置，只有真在顶部才需要定位到底部
+            if (atTop) listState.scrollToItem(last)
+        } else {
+            listState.animateScrollToItem(last)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(count = bubbles.size, key = { bubbles[it].key }) { index ->
+            BubbleRow(bubbles[index], onCopy = onCopy, onDelete = onDelete)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BubbleRow(
+    bubble: Bubble,
+    onCopy: (String) -> Unit,
+    onDelete: (Long) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val longPress = { menu = true }
+
+    Box {
+        if (bubble.isUser) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                MessageBubble(bubble, onLongClick = longPress)
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.avatar),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                )
+                Spacer(Modifier.width(8.dp))
+
+                if (bubble.sticker != null) {
+                    Image(
+                        painter = painterResource(bubble.sticker),
+                        contentDescription = "表情",
+                        modifier = Modifier
+                            .height(128.dp)
+                            .combinedClickable(onClick = {}, onLongClick = longPress),
+                        contentScale = ContentScale.Fit,
+                    )
+                } else {
+                    MessageBubble(bubble, onLongClick = longPress)
+                }
+            }
+        }
+
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            val text = bubble.text
+            if (!text.isNullOrBlank()) {
+                DropdownMenuItem(
+                    text = { Text("复制") },
+                    onClick = {
+                        menu = false
+                        onCopy(text)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("删除") },
+                onClick = {
+                    menu = false
+                    onDelete(bubble.messageId)
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MessageBubble(bubble: Bubble, onLongClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
+        shape = RoundedCornerShape(18.dp),
+        color = if (bubble.isUser) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = if (bubble.isUser) {
+            null
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+        },
+        tonalElevation = if (bubble.isUser) 0.dp else 1.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 300.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = bubble.text.orEmpty(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (bubble.isUser) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            )
+            if (bubble.streaming) {
+                TypingDots()
+            }
+        }
+    }
+}
+
+/** 流式输出时的三个小圆点，替代会闪黑块的方块光标。 */
+@Composable
+private fun TypingDots() {
+    val transition = rememberInfiniteTransition(label = "typing")
+    val alpha by transition.animateFloat(
+        initialValue = 0.2f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 450), RepeatMode.Reverse),
+        label = "dotAlpha",
+    )
+    Row(
+        modifier = Modifier.padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        repeat(3) { index ->
+            val a = (alpha * (1f - index * 0.22f)).coerceIn(0.15f, 1f)
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = a))
+            )
+        }
+    }
+}
+
+@Composable
+private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        }
+    }
+}
+
+@Composable
+private fun EmptyChatState(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(112.dp)
+                .clip(CircleShape)
+        ) {
+            Image(
+                painter = painterResource(R.drawable.avatar),
+                contentDescription = "爱莉希雅",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        Spacer(Modifier.height(26.dp))
+        Text(
+            text = "哎呀，你来啦♪",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "今天想聊点什么呢？",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ApiKeyDialog(
+    hasKey: Boolean,
+    testing: Boolean,
+    testMessage: String?,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onTest: (String) -> Unit,
+) {
+    var key by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("DeepSeek API Key") },
+        text = {
+            Column {
+                Text(
+                    text = "Key 只用 Android Keystore 加密保存在这台手机上：不写日志、不进备份、不参与开源。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text(if (hasKey) "已保存，重新输入可替换" else "sk-...") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (testing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    )
+                }
+                testMessage?.let {
+                    Text(
+                        text = it,
+                        modifier = Modifier.padding(top = 10.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(key.trim()) },
+                enabled = key.isNotBlank(),
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(
+                    onClick = { onTest(key.trim()) },
+                    enabled = key.isNotBlank() && !testing,
+                ) {
+                    Text("测试连接")
+                }
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        },
+    )
+}
+
+private data class Bubble(
+    val key: String,
+    val isUser: Boolean,
+    val messageId: Long = 0,
+    val text: String? = null,
+    val sticker: Int? = null,
+    val avatar: Boolean = false,
+    val streaming: Boolean = false,
+)
+
+private sealed interface Segment {
+    data class Text(val value: String) : Segment
+    data class Sticker(val res: Int) : Segment
+}
+
+private val StickerRegex = Regex("<sticker:(\\w+)>")
+
+private val StickerMap = mapOf(
+    "praise" to R.drawable.sticker_praise,
+    "kiss" to R.drawable.sticker_kiss,
+    "flower" to R.drawable.sticker_flower,
+    "surprise" to R.drawable.sticker_surprise,
+    "hello" to R.drawable.sticker_hello,
+    "listening" to R.drawable.sticker_listening,
+)
+
+private fun parseSegments(raw: String): List<Segment> {
+    val result = mutableListOf<Segment>()
+    var last = 0
+    StickerRegex.findAll(raw).forEach { match ->
+        val before = raw.substring(last, match.range.first).trim()
+        if (before.isNotEmpty()) result += Segment.Text(before)
+        StickerMap[match.groupValues[1]]?.let { result += Segment.Sticker(it) }
+        last = match.range.last + 1
+    }
+    val tail = raw.substring(last).trim()
+    if (tail.isNotEmpty()) result += Segment.Text(tail)
+    return result
+}
+
+private fun buildBubbles(messages: List<ChatMessageEntity>): List<Bubble> {
+    val result = mutableListOf<Bubble>()
+    messages.forEach { message ->
+        if (message.role == "user") {
+            result += Bubble(
+                key = "u${message.id}",
+                isUser = true,
+                messageId = message.id,
+                text = message.content,
+            )
+            return@forEach
+        }
+
+        val parts = message.content.split("<msg>").map { it.trim() }.filter { it.isNotEmpty() }
+        val segments = parts.flatMap { parseSegments(it) }
+
+        if (segments.isEmpty()) {
+            if (message.status == "streaming") {
+                result += Bubble(
+                    key = "a${message.id}_0",
+                    isUser = false,
+                    messageId = message.id,
+                    text = "",
+                    avatar = true,
+                    streaming = true,
+                )
+            }
+            return@forEach
+        }
+
+        segments.forEachIndexed { index, segment ->
+            val isLast = index == segments.lastIndex
+            when (segment) {
+                is Segment.Text -> result += Bubble(
+                    key = "a${message.id}_$index",
+                    isUser = false,
+                    messageId = message.id,
+                    text = segment.value,
+                    avatar = index == 0,
+                    streaming = isLast && message.status == "streaming",
+                )
+
+                is Segment.Sticker -> result += Bubble(
+                    key = "a${message.id}_$index",
+                    isUser = false,
+                    messageId = message.id,
+                    sticker = segment.res,
+                    avatar = index == 0,
+                )
+            }
+        }
+    }
+    return result
+}

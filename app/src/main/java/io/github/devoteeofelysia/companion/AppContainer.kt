@@ -1,0 +1,63 @@
+package io.github.devoteeofelysia.companion
+
+import android.content.Context
+import io.github.devoteeofelysia.companion.data.backup.BackupManager
+import io.github.devoteeofelysia.companion.data.db.ElysiaDatabase
+import io.github.devoteeofelysia.companion.data.memory.DiaryEngine
+import io.github.devoteeofelysia.companion.data.memory.MemoryEngine
+import io.github.devoteeofelysia.companion.data.memory.MemoryInjector
+import io.github.devoteeofelysia.companion.data.memory.WindowManager
+import io.github.devoteeofelysia.companion.data.remote.DeepSeekClient
+import io.github.devoteeofelysia.companion.data.repo.ChatRepository
+import io.github.devoteeofelysia.companion.data.secure.KeyVault
+import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import java.time.LocalDate
+import kotlinx.coroutines.flow.first
+
+class AppContainer(context: Context) {
+
+    private val appContext = context.applicationContext
+
+    val db: ElysiaDatabase by lazy { ElysiaDatabase.build(appContext) }
+    val settings: SettingsStore by lazy { SettingsStore(appContext) }
+    val keyVault: KeyVault by lazy { KeyVault(appContext) }
+    val client: DeepSeekClient by lazy { DeepSeekClient { keyVault.load() } }
+    val windowManager: WindowManager by lazy { WindowManager(db.summaryWindowDao()) }
+    val chatRepository: ChatRepository by lazy {
+        ChatRepository(db.chatDao(), db.usageDao(), windowManager)
+    }
+    val memoryInjector: MemoryInjector by lazy {
+        MemoryInjector(db.factDao(), db.summaryDao())
+    }
+    val memoryEngine: MemoryEngine by lazy {
+        MemoryEngine(
+            client = client,
+            chatDao = db.chatDao(),
+            windowDao = db.summaryWindowDao(),
+            summaryDao = db.summaryDao(),
+            factDao = db.factDao(),
+            modelProvider = { settings.model.first() },
+            usageRecorder = { module, model, usage ->
+                chatRepository.recordUsage(module, model, usage)
+            },
+        )
+    }
+
+    val diaryEngine: DiaryEngine by lazy {
+        DiaryEngine(
+            client = client,
+            summaryDao = db.summaryDao(),
+            diaryDao = db.emotionDiaryDao(),
+            modelProvider = { settings.model.first() },
+            usageRecorder = { module, model, usage ->
+                chatRepository.recordUsage(module, model, usage)
+            },
+        )
+    }
+
+    val backupManager: BackupManager by lazy {
+        BackupManager(appContext, this)
+    }
+
+    fun today(): String = LocalDate.now().toString()
+}

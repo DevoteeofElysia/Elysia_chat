@@ -1,0 +1,85 @@
+package io.github.devoteeofelysia.companion.data.settings
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "settings")
+
+class SettingsStore(private val context: Context) {
+
+    val model: Flow<String> = context.dataStore.data.map { it[KEY_MODEL] ?: DEFAULT_MODEL }
+    val dailyBudgetCny: Flow<Double> = context.dataStore.data.map { it[KEY_BUDGET] ?: DEFAULT_BUDGET }
+    val notificationsEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIFY] ?: true }
+    val dndStartHour: Flow<Int> = context.dataStore.data.map { it[KEY_DND_START] ?: DEFAULT_DND_START }
+    val dndEndHour: Flow<Int> = context.dataStore.data.map { it[KEY_DND_END] ?: DEFAULT_DND_END }
+    val onboardingDone: Flow<Boolean> = context.dataStore.data.map { it[KEY_ONBOARDING] ?: false }
+    val pendingGreeting: Flow<String?> = context.dataStore.data.map { it[KEY_PENDING_GREETING] }
+
+    suspend fun setModel(value: String) {
+        context.dataStore.edit { it[KEY_MODEL] = value }
+    }
+
+    suspend fun setDailyBudget(value: Double) {
+        context.dataStore.edit { it[KEY_BUDGET] = value }
+    }
+
+    suspend fun setNotificationsEnabled(value: Boolean) {
+        context.dataStore.edit { it[KEY_NOTIFY] = value }
+    }
+
+    suspend fun setDnd(startHour: Int, endHour: Int) {
+        context.dataStore.edit {
+            it[KEY_DND_START] = startHour
+            it[KEY_DND_END] = endHour
+        }
+    }
+
+    suspend fun setOnboardingDone(value: Boolean) {
+        context.dataStore.edit { it[KEY_ONBOARDING] = value }
+    }
+
+    suspend fun setPendingGreeting(text: String?) {
+        context.dataStore.edit { prefs ->
+            if (text.isNullOrBlank()) prefs.remove(KEY_PENDING_GREETING) else prefs[KEY_PENDING_GREETING] = text
+        }
+    }
+
+    suspend fun stickerCount(date: String): Int {
+        val prefs = context.dataStore.data.first()
+        return if (prefs[KEY_STICKER_DATE] == date) prefs[KEY_STICKER_COUNT] ?: 0 else 0
+    }
+
+    suspend fun addStickers(date: String, count: Int) {
+        context.dataStore.edit { prefs ->
+            val current = if (prefs[KEY_STICKER_DATE] == date) prefs[KEY_STICKER_COUNT] ?: 0 else 0
+            prefs[KEY_STICKER_DATE] = date
+            prefs[KEY_STICKER_COUNT] = current + count
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MODEL = "deepseek-flash"
+        const val DEFAULT_BUDGET = 3.0
+        const val DAILY_STICKER_LIMIT = 5
+        const val DEFAULT_DND_START = 23
+        const val DEFAULT_DND_END = 6
+
+        private val KEY_MODEL = stringPreferencesKey("model")
+        private val KEY_BUDGET = doublePreferencesKey("daily_budget_cny")
+        private val KEY_STICKER_DATE = stringPreferencesKey("sticker_date")
+        private val KEY_STICKER_COUNT = intPreferencesKey("sticker_count")
+        private val KEY_NOTIFY = booleanPreferencesKey("notifications_enabled")
+        private val KEY_DND_START = intPreferencesKey("dnd_start_hour")
+        private val KEY_DND_END = intPreferencesKey("dnd_end_hour")
+        private val KEY_ONBOARDING = booleanPreferencesKey("onboarding_done")
+        private val KEY_PENDING_GREETING = stringPreferencesKey("pending_greeting")
+    }
+}
