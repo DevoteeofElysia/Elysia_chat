@@ -2,6 +2,7 @@ package io.github.devoteeofelysia.companion.speech
 
 import android.content.Context
 import android.media.MediaPlayer
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -22,19 +23,26 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 /**
- * 爱莉音色：把每句话发给本机/局域网上的 GPT-SoVITS 服务合成，拿到 wav 后按顺序播放。
- * 服务不可达时通过 onError 交给调用方回退到系统 TTS。
+ * 爱莉音色：按句预合成（边生成边合成），整条回复结束后把音频拼起来一次播完。
+ * 播放开始前调用 onReady，界面这时才显示文字。
  */
 class ElysiaVoiceClient(private val context: Context) {
 
-    private data class Job(
-        val text: String,
-        val baseUrl: String,
-        val refPath: String,
-        val promptText: String,
-        val onStart: () -> Unit,
-        val onError: (Throwable) -> Unit,
-    )
+    private sealed class Job {
+        data class Begin(val session: Long) : Job()
+        data class Segment(
+            val session: Long,
+            val text: String,
+            val baseUrl: String,
+            val refPath: String,
+            val promptText: String,
+        ) : Job()
+        data class End(
+            val session: Long,
+            val onReady: () -> Unit,
+            val onError: (Throwable) -> Unit,
+        ) : Job()
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -43,6 +51,7 @@ class ElysiaVoiceClient(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Channel<Job>(Channel.UNLIMITED)
+    private val buffers = mutableMapOf<Long, MutableList<ByteArray>>()
 
     @Volatile
     private var player: MediaPlayer? = null
@@ -54,20 +63,53 @@ class ElysiaVoiceClient(private val context: Context) {
         scope.launch {
             for (job in queue) {
                 val gen = generation
-                val bytes = runCatching { synthesize(job) }
-                    .getOrElse { error ->
-                        job.onError(error)
-                        continue
+                when (job) {
+                    is Job.Begin -> buffers.remove(job.session)
+
+                    is Job.Segment -> {
+                        val bytes = runCatching { synthesize(job.text, job.baseUrl, job.refPath, job.promptText) }
+                            .getOrNull() ?: continue
+                        if (gen != generation) continue
+                        buffers.getOrPut(job.session) { mutableListOf() }.add(bytes)
                     }
-                if (gen != generation) continue
-                runCatching {
-                    job.onStart()
-                    playBlocking(bytes)
+
+                    is Job.End -> {
+                        val chunks = buffers.remove(job.session).orEmpty()
+                        if (chunks.isEmpty()) {
+                            job.onError(IOException("没有可播放的音频"))
+                            continue
+                        }
+                        val wav = if (chunks.size == 1) chunks.first() else concatWavs(chunks)
+                        if (gen != generation) continue
+                        runCatching { job.onReady() }
+                        runCatching { playBlocking(wav) }
+                    }
                 }
             }
         }
     }
 
+    fun beginSession(session: Long) {
+        queue.trySend(Job.Begin(session))
+    }
+
+    fun addSegment(
+        session: Long,
+        text: String,
+        baseUrl: String,
+        refPath: String,
+        promptText: String,
+    ) {
+        val clean = text.cleanForSpeech()
+        if (clean.isEmpty()) return
+        queue.trySend(Job.Segment(session, clean, baseUrl, refPath, promptText))
+    }
+
+    fun endSession(session: Long, onReady: () -> Unit, onError: (Throwable) -> Unit) {
+        queue.trySend(Job.End(session, onReady, onError))
+    }
+
+    /** 简单播一段（长按重读用）。 */
     fun speak(
         text: String,
         baseUrl: String,
@@ -76,19 +118,18 @@ class ElysiaVoiceClient(private val context: Context) {
         onStart: () -> Unit = {},
         onError: (Throwable) -> Unit,
     ) {
-        val clean = text.replace(Regex("<[^>]+>"), "")
-            .replace(Regex("[♪♫～~]+"), "")
-            .trim()
-        if (clean.none { it.isLetterOrDigit() }) return
-        queue.trySend(Job(clean, baseUrl, refPath, promptText, onStart, onError))
+        val session = System.nanoTime()
+        beginSession(session)
+        addSegment(session, text, baseUrl, refPath, promptText)
+        endSession(session, onStart, onError)
     }
 
     fun stop() {
         generation++
         while (true) {
-            val item = queue.tryReceive().getOrNull() ?: break
-            @Suppress("UNUSED_VARIABLE") val ignored = item
+            queue.tryReceive().getOrNull() ?: break
         }
+        buffers.clear()
         runCatching {
             player?.stop()
             player?.release()
@@ -96,12 +137,12 @@ class ElysiaVoiceClient(private val context: Context) {
         player = null
     }
 
-    private suspend fun synthesize(job: Job): ByteArray = withContext(Dispatchers.IO) {
+    private fun synthesize(text: String, baseUrl: String, refPath: String, promptText: String): ByteArray {
         val payload = buildJsonObject {
-            put("text", job.text)
+            put("text", text)
             put("text_lang", "zh")
-            put("ref_audio_path", job.refPath)
-            put("prompt_text", job.promptText)
+            put("ref_audio_path", refPath)
+            put("prompt_text", promptText)
             put("prompt_lang", "zh")
             put("text_split_method", "cut0")
             put("batch_size", 1)
@@ -118,12 +159,12 @@ class ElysiaVoiceClient(private val context: Context) {
             payload,
         ).toRequestBody("application/json; charset=utf-8".toMediaType())
         val request = Request.Builder()
-            .url("${job.baseUrl.trimEnd('/')}/tts")
+            .url("${baseUrl.trimEnd('/')}/tts")
             .post(body)
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("语音服务返回 ${response.code}")
-            response.body?.bytes() ?: throw IOException("语音服务没有返回音频")
+            return response.body?.bytes() ?: throw IOException("语音服务没有返回音频")
         }
     }
 
@@ -170,6 +211,65 @@ class ElysiaVoiceClient(private val context: Context) {
             }
         }
     }
+
+    // ---- wav 拼接 ----
+
+    private data class WavParts(val fmtChunk: ByteArray, val pcm: ByteArray)
+
+    private fun concatWavs(wavs: List<ByteArray>): ByteArray {
+        val parsed = wavs.mapNotNull { parseWav(it) }
+        if (parsed.isEmpty()) return wavs.first()
+        val fmt = parsed.first().fmtChunk
+        val pcm = ByteArrayOutputStream()
+        parsed.forEach { pcm.write(it.pcm) }
+        val data = pcm.toByteArray()
+        val out = ByteArrayOutputStream()
+        out.write("RIFF".toByteArray(Charsets.US_ASCII))
+        out.write(leInt(4 + fmt.size + 8 + data.size))
+        out.write("WAVE".toByteArray(Charsets.US_ASCII))
+        out.write(fmt)
+        out.write("data".toByteArray(Charsets.US_ASCII))
+        out.write(leInt(data.size))
+        out.write(data)
+        return out.toByteArray()
+    }
+
+    private fun parseWav(bytes: ByteArray): WavParts? {
+        if (bytes.size < 44) return null
+        var index = 12
+        var fmt: ByteArray? = null
+        while (index + 8 <= bytes.size) {
+            val id = String(bytes, index, 4, Charsets.US_ASCII)
+            val size = leIntValue(bytes, index + 4)
+            if (size < 0 || index + 8 + size > bytes.size) return null
+            if (id == "fmt ") {
+                fmt = bytes.copyOfRange(index, index + 8 + size)
+            } else if (id == "data") {
+                val fmtChunk = fmt ?: return null
+                return WavParts(fmtChunk, bytes.copyOfRange(index + 8, index + 8 + size))
+            }
+            index += 8 + size + (size and 1)
+        }
+        return null
+    }
+
+    private fun leInt(value: Int): ByteArray = byteArrayOf(
+        (value and 0xff).toByte(),
+        ((value shr 8) and 0xff).toByte(),
+        ((value shr 16) and 0xff).toByte(),
+        ((value shr 24) and 0xff).toByte(),
+    )
+
+    private fun leIntValue(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xff) or
+            ((bytes[offset + 1].toInt() and 0xff) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xff) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xff) shl 24)
+
+    private fun String.cleanForSpeech(): String = this
+        .replace(Regex("<[^>]+>"), "")
+        .replace(Regex("[♪♫～~]+"), "")
+        .trim()
 
     private companion object {
         val JSON = Json { encodeDefaults = true }

@@ -146,38 +146,54 @@ fun ChatScreen(
     var testMessage by remember { mutableStateOf<String?>(null) }
 
     var spokenMessageId by remember { mutableStateOf<Long?>(null) }
-    var spokenPartCount by remember { mutableStateOf(0) }
     var ttsStreamId by remember { mutableStateOf(0L) }
+    var ttsSegmentCount by remember { mutableStateOf(0) }
+    var ttsEndedId by remember { mutableStateOf(0L) }
     val lastMessage = state.messages.lastOrNull()
 
-    // 朗读：按气泡切（<msg> 分隔），每个气泡读一次；最后一段等流式结束再读
+    // 边生成边合成；整条完成后把音频拼起来一次播，播之前文字不出现
     LaunchedEffect(lastMessage?.id, lastMessage?.content?.length, lastMessage?.status, ttsEnabled) {
         val message = lastMessage ?: return@LaunchedEffect
         if (!ttsEnabled || message.role != "assistant") return@LaunchedEffect
 
-        val parts = message.content.split("<msg>")
-
         if (spokenMessageId == null) {
             // 刚打开 App，不朗读历史消息
             spokenMessageId = message.id
-            spokenPartCount = parts.size
+            ttsStreamId = message.id
             return@LaunchedEffect
         }
 
         if (message.id != ttsStreamId) {
             ttsStreamId = message.id
-            spokenPartCount = 0
+            ttsSegmentCount = 0
+            if (voiceMode == SettingsStore.VOICE_ELYSIA) voiceClient.beginSession(message.id)
         }
 
-        val complete = if (message.status == "done") parts.size else parts.size - 1
-        for (index in spokenPartCount until complete) {
-            val clean = parts[index]
-                .replace(Regex("<sticker:\\w+>"), "")
-                .replace(Regex("[♪♫～~]+"), "")
-                .trim()
-            if (clean.isNotEmpty()) speak(clean, message.id)
+        val sentences = splitForSpeech(message.content, message.status == "done")
+
+        if (voiceMode == SettingsStore.VOICE_ELYSIA) {
+            for (index in ttsSegmentCount until sentences.size) {
+                voiceClient.addSegment(message.id, sentences[index], voiceUrl, voiceRef, voicePrompt)
+            }
+            if (sentences.size > ttsSegmentCount) ttsSegmentCount = sentences.size
+
+            if (message.status == "done" && ttsEndedId != message.id) {
+                ttsEndedId = message.id
+                voiceClient.endSession(
+                    message.id,
+                    onReady = { mainHandler.post { revealedId = message.id } },
+                ) { error ->
+                    mainHandler.post {
+                        revealedId = message.id
+                        viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
+                    }
+                }
+            }
+        } else if (message.status == "done" && ttsEndedId != message.id) {
+            ttsEndedId = message.id
+            sentences.forEach { tts.speakChunk(it) }
+            revealedId = message.id
         }
-        if (complete > spokenPartCount) spokenPartCount = complete
     }
 
     DisposableEffect(Unit) {
@@ -742,6 +758,27 @@ private data class Bubble(
 )
 
 private const val SENTENCE_END = "。！？!?…\n"
+
+/** 按句切分朗读片段；流式过程中只取已经说完的句子。 */
+private fun splitForSpeech(content: String, done: Boolean): List<String> {
+    val clean = content
+        .replace(Regex("<sticker:\\w+>"), "")
+        .replace("<msg>", " ")
+    val result = mutableListOf<String>()
+    val builder = StringBuilder()
+    for (ch in clean) {
+        if (ch == '\n' && builder.isEmpty()) continue
+        builder.append(ch)
+        if (ch in SENTENCE_END) {
+            val sentence = builder.toString().trim()
+            if (sentence.isNotEmpty()) result += sentence
+            builder.clear()
+        }
+    }
+    val tail = builder.toString().trim()
+    if (done && tail.isNotEmpty()) result += tail
+    return result
+}
 
 private val StickerMap = mapOf(
     "praise" to R.drawable.sticker_praise,
