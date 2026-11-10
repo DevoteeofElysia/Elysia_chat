@@ -1,9 +1,11 @@
 package io.github.devoteeofelysia.companion.data.repo
 
+import io.github.devoteeofelysia.companion.data.chat.StickerCodec
 import io.github.devoteeofelysia.companion.data.db.ApiUsageDao
 import io.github.devoteeofelysia.companion.data.db.ApiUsageEntity
 import io.github.devoteeofelysia.companion.data.db.ChatMessageDao
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
+import io.github.devoteeofelysia.companion.data.db.FactDao
 import io.github.devoteeofelysia.companion.data.remote.ChatMessageDto
 import io.github.devoteeofelysia.companion.data.remote.Pricing
 import io.github.devoteeofelysia.companion.data.remote.StreamEvent
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 class ChatRepository(
     private val chatDao: ChatMessageDao,
     private val usageDao: ApiUsageDao,
+    private val factDao: FactDao,
     private val windowManager: WindowManager,
 ) {
     fun messages(): Flow<List<ChatMessageEntity>> = chatDao.observeAll()
@@ -63,6 +66,39 @@ class ChatRepository(
     }
 
     suspend fun deleteMessage(id: Long) = chatDao.deleteById(id)
+
+    /**
+     * 删除单个气泡：partIndex < 0 表示整条删除（用户消息）；
+     * 助手消息按 <msg> 分段，删掉其中一片后重建内容。
+     * forgetFacts 为 true 时，顺带删掉由这条消息抽取出的事实。
+     */
+    suspend fun deleteSegment(
+        messageId: Long,
+        partIndex: Int,
+        segmentIndex: Int,
+        forgetFacts: Boolean,
+    ) {
+        val message = chatDao.byId(messageId) ?: return
+        if (partIndex < 0) {
+            chatDao.deleteById(messageId)
+        } else {
+            val parts = message.content.split("<msg>").toMutableList()
+            if (partIndex !in parts.indices) return
+            val pieces = StickerCodec.parse(parts[partIndex]).toMutableList()
+            if (segmentIndex !in pieces.indices) return
+            pieces.removeAt(segmentIndex)
+            parts[partIndex] = StickerCodec.rebuild(pieces)
+            val remaining = parts.filter { it.isNotBlank() }.joinToString("<msg>")
+            if (remaining.isBlank()) {
+                chatDao.deleteById(messageId)
+            } else {
+                chatDao.update(message.copy(content = remaining))
+            }
+        }
+        if (forgetFacts) {
+            factDao.deleteBySourceMessage(messageId)
+        }
+    }
 
     suspend fun lastUserMessage(): ChatMessageEntity? = chatDao.lastByRole("user")
 

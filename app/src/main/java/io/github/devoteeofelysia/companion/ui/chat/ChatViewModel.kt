@@ -82,6 +82,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { repo.deleteMessage(id) }
     }
 
+    fun deleteSegment(messageId: Long, partIndex: Int, segmentIndex: Int, forgetFacts: Boolean) {
+        if (messageId == assistantId && _ui.value.streaming) {
+            job?.cancel()
+        }
+        viewModelScope.launch {
+            repo.deleteSegment(messageId, partIndex, segmentIndex, forgetFacts)
+        }
+    }
+
     fun saveKey(key: String) {
         keyVault.save(key.trim())
         _ui.update { it.copy(hasKey = keyVault.hasKey(), error = null) }
@@ -128,7 +137,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             usage = null
 
             val model = _ui.value.model
-            val history = repo.history(40).filter { it.content.isNotBlank() }
+            val history = repo.history(16).filter { it.content.isNotBlank() }
             val stickersLeft = (SettingsStore.DAILY_STICKER_LIMIT - settings.stickerCount(container.today()))
                 .coerceAtLeast(0)
 
@@ -155,7 +164,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     add(ChatMessageDto("system", systemPrompt))
                     history.forEach { add(ChatMessageDto(it.role, it.content)) }
                 }
-                container.client.streamChat(model = model, messages = messages).collect { event ->
+                container.client.streamChat(model = model, messages = messages, maxTokens = 400).collect { event ->
                     when (event) {
                         is StreamEvent.Delta -> {
                             buffer.append(event.text)

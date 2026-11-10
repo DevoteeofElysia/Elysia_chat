@@ -102,6 +102,9 @@ interface FactDao {
     )
     suspend fun search(query: String, now: Long, limit: Int): List<FactEntity>
 
+    @Query("DELETE FROM fact WHERE source_message_id = :messageId")
+    suspend fun deleteBySourceMessage(messageId: Long)
+
     @Query("DELETE FROM fact")
     suspend fun clear()
 }

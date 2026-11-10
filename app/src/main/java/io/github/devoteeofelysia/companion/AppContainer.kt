@@ -24,7 +24,7 @@ class AppContainer(context: Context) {
     val client: DeepSeekClient by lazy { DeepSeekClient { keyVault.load() } }
     val windowManager: WindowManager by lazy { WindowManager(db.summaryWindowDao()) }
     val chatRepository: ChatRepository by lazy {
-        ChatRepository(db.chatDao(), db.usageDao(), windowManager)
+        ChatRepository(db.chatDao(), db.usageDao(), db.factDao(), windowManager)
     }
     val memoryInjector: MemoryInjector by lazy {
         MemoryInjector(db.factDao(), db.summaryDao())

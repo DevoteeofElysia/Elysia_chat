@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.R
+import io.github.devoteeofelysia.companion.data.chat.StickerCodec
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
 import kotlinx.coroutines.launch
 
@@ -94,6 +95,7 @@ fun ChatScreen(
     val pendingGreeting by remember { app.container.settings.pendingGreeting }
         .collectAsStateWithLifecycle(initialValue = null)
     var showKeyDialog by remember { mutableStateOf(false) }
+    var forgetTarget by remember { mutableStateOf<Bubble?>(null) }
     var testing by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf<String?>(null) }
 
@@ -169,11 +171,49 @@ fun ChatScreen(
                     state = state,
                     listState = listState,
                     onCopy = { clipboard.setText(AnnotatedString(it)) },
-                    onDelete = viewModel::deleteMessage,
+                    onDelete = { bubble, forget ->
+                        if (forget) {
+                            forgetTarget = bubble
+                        } else {
+                            viewModel.deleteSegment(
+                                bubble.messageId,
+                                bubble.partIndex,
+                                bubble.segmentIndex,
+                                false,
+                            )
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
+    }
+
+    forgetTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { forgetTarget = null },
+            title = { Text("删除并遗忘？") },
+            text = {
+                Text(
+                    "会删掉这个气泡，并清除由这条消息抽取出的事实。\n" +
+                        "窗口摘要没法精确撤回——要她彻底忘掉某件事，去「记忆」页把对应摘要也删掉。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteSegment(
+                        target.messageId,
+                        target.partIndex,
+                        target.segmentIndex,
+                        true,
+                    )
+                    forgetTarget = null
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { forgetTarget = null }) { Text("取消") }
+            },
+        )
     }
 
     if (showKeyDialog) {
@@ -263,7 +303,7 @@ private fun MessageList(
     state: ChatUiState,
     listState: LazyListState,
     onCopy: (String) -> Unit,
-    onDelete: (Long) -> Unit,
+    onDelete: (Bubble, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val bubbles = remember(state.messages) { buildBubbles(state.messages) }
@@ -308,7 +348,7 @@ private fun MessageList(
 private fun BubbleRow(
     bubble: Bubble,
     onCopy: (String) -> Unit,
-    onDelete: (Long) -> Unit,
+    onDelete: (Bubble, Boolean) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val longPress = { menu = true }
@@ -367,7 +407,14 @@ private fun BubbleRow(
                 text = { Text("删除") },
                 onClick = {
                     menu = false
-                    onDelete(bubble.messageId)
+                    onDelete(bubble, false)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("删除并遗忘") },
+                onClick = {
+                    menu = false
+                    onDelete(bubble, true)
                 },
             )
         }
@@ -569,18 +616,13 @@ private data class Bubble(
     val key: String,
     val isUser: Boolean,
     val messageId: Long = 0,
+    val partIndex: Int = -1,
+    val segmentIndex: Int = -1,
     val text: String? = null,
     val sticker: Int? = null,
     val avatar: Boolean = false,
     val streaming: Boolean = false,
 )
-
-private sealed interface Segment {
-    data class Text(val value: String) : Segment
-    data class Sticker(val res: Int) : Segment
-}
-
-private val StickerRegex = Regex("<sticker:(\\w+)>")
 
 private val StickerMap = mapOf(
     "praise" to R.drawable.sticker_praise,
@@ -590,20 +632,6 @@ private val StickerMap = mapOf(
     "hello" to R.drawable.sticker_hello,
     "listening" to R.drawable.sticker_listening,
 )
-
-private fun parseSegments(raw: String): List<Segment> {
-    val result = mutableListOf<Segment>()
-    var last = 0
-    StickerRegex.findAll(raw).forEach { match ->
-        val before = raw.substring(last, match.range.first).trim()
-        if (before.isNotEmpty()) result += Segment.Text(before)
-        StickerMap[match.groupValues[1]]?.let { result += Segment.Sticker(it) }
-        last = match.range.last + 1
-    }
-    val tail = raw.substring(last).trim()
-    if (tail.isNotEmpty()) result += Segment.Text(tail)
-    return result
-}
 
 private fun buildBubbles(messages: List<ChatMessageEntity>): List<Bubble> {
     val result = mutableListOf<Bubble>()
@@ -618,13 +646,10 @@ private fun buildBubbles(messages: List<ChatMessageEntity>): List<Bubble> {
             return@forEach
         }
 
-        val parts = message.content.split("<msg>").map { it.trim() }.filter { it.isNotEmpty() }
-        val segments = parts.flatMap { parseSegments(it) }
-
-        if (segments.isEmpty()) {
+        if (message.content.isBlank()) {
             if (message.status == "streaming") {
                 result += Bubble(
-                    key = "a${message.id}_0",
+                    key = "a${message.id}_stream",
                     isUser = false,
                     messageId = message.id,
                     text = "",
@@ -635,25 +660,39 @@ private fun buildBubbles(messages: List<ChatMessageEntity>): List<Bubble> {
             return@forEach
         }
 
-        segments.forEachIndexed { index, segment ->
-            val isLast = index == segments.lastIndex
-            when (segment) {
-                is Segment.Text -> result += Bubble(
-                    key = "a${message.id}_$index",
-                    isUser = false,
-                    messageId = message.id,
-                    text = segment.value,
-                    avatar = index == 0,
-                    streaming = isLast && message.status == "streaming",
-                )
+        val parts = message.content.split("<msg>")
+        var first = true
+        parts.forEachIndexed { partIndex, rawPart ->
+            val pieces = StickerCodec.parse(rawPart)
+            pieces.forEachIndexed { segmentIndex, piece ->
+                val isLast = partIndex == parts.lastIndex && segmentIndex == pieces.lastIndex
+                val key = "a${message.id}_${partIndex}_$segmentIndex"
+                val stickerRes = piece.stickerId?.let { StickerMap[it] }
 
-                is Segment.Sticker -> result += Bubble(
-                    key = "a${message.id}_$index",
-                    isUser = false,
-                    messageId = message.id,
-                    sticker = segment.res,
-                    avatar = index == 0,
-                )
+                if (piece.text != null) {
+                    result += Bubble(
+                        key = key,
+                        isUser = false,
+                        messageId = message.id,
+                        partIndex = partIndex,
+                        segmentIndex = segmentIndex,
+                        text = piece.text,
+                        avatar = first,
+                        streaming = isLast && message.status == "streaming",
+                    )
+                    first = false
+                } else if (stickerRes != null) {
+                    result += Bubble(
+                        key = key,
+                        isUser = false,
+                        messageId = message.id,
+                        partIndex = partIndex,
+                        segmentIndex = segmentIndex,
+                        sticker = stickerRes,
+                        avatar = first,
+                    )
+                    first = false
+                }
             }
         }
     }
