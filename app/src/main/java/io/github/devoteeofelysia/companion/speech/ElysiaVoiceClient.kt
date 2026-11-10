@@ -71,7 +71,9 @@ class ElysiaVoiceClient(private val context: Context) {
         promptText: String,
         onError: (Throwable) -> Unit,
     ) {
-        val clean = text.replace(Regex("<[^>]+>"), "").trim()
+        val clean = text.replace(Regex("<[^>]+>"), "")
+            .replace(Regex("[♪♫～~]+"), "")
+            .trim()
         if (clean.none { it.isLetterOrDigit() }) return
         queue.trySend(Job(clean, baseUrl, refPath, promptText, onError))
     }

@@ -155,7 +155,10 @@ fun ChatScreen(
 
         val complete = if (message.status == "done") parts.size else parts.size - 1
         for (index in spokenPartCount until complete) {
-            val clean = parts[index].replace(Regex("<sticker:\\w+>"), "").trim()
+            val clean = parts[index]
+                .replace(Regex("<sticker:\\w+>"), "")
+                .replace(Regex("[♪♫～~]+"), "")
+                .trim()
             if (clean.isNotEmpty()) speak(clean)
         }
         if (complete > spokenPartCount) spokenPartCount = complete
