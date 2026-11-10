@@ -27,7 +27,9 @@ class TtsSpeaker(context: Context) {
                 if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                     engine?.setLanguage(Locale.CHINA)
                 }
-                engine?.setSpeechRate(1.02f)
+                engine?.language = Locale.SIMPLIFIED_CHINESE
+                engine?.setSpeechRate(1.04f)
+                engine?.setPitch(1.12f)
             }
             Log.d(TAG, "tts ready, engine=${engine?.defaultEngine}")
             pending?.let { text ->

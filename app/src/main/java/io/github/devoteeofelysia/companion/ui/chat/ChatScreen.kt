@@ -1,13 +1,5 @@
 package io.github.devoteeofelysia.companion.ui.chat
 
-import android.Manifest
-import android.app.Activity
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -160,29 +152,10 @@ fun ChatScreen(
         onDispose { tts.stop() }
     }
 
-    val voiceLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-            if (!text.isNullOrBlank()) {
-                viewModel.onInputChange((state.input + text).trim())
-            }
-        }
-    }
-    val micPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            runCatching { voiceLauncher.launch(voiceIntent()) }
-                .onFailure {
-                    viewModel.setError("这台手机没给第三方应用语音识别服务，可以用键盘上的麦克风说话")
-                }
-        }
-    }
 
-    LaunchedEffect(state.hasKey) {        if (!state.hasKey) showKeyDialog = true
+
+    LaunchedEffect(state.hasKey) {
+        if (!state.hasKey) showKeyDialog = true
     }
 
     Scaffold(
@@ -216,25 +189,6 @@ fun ChatScreen(
                 ChatInputBar(
                     state = state,
                     viewModel = viewModel,
-                    onVoice = {
-                        when {
-                            !SpeechRecognizer.isRecognitionAvailable(context) -> {
-                                viewModel.setError("这台手机没给第三方应用语音识别服务，可以用键盘上的麦克风说话")
-                            }
-
-                            ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO,
-                            ) == PackageManager.PERMISSION_GRANTED -> {
-                                runCatching { voiceLauncher.launch(voiceIntent()) }
-                                    .onFailure {
-                                        viewModel.setError("这台手机没给第三方应用语音识别服务，可以用键盘上的麦克风说话")
-                                    }
-                            }
-
-                            else -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
                 )
             }
         },
@@ -356,7 +310,6 @@ fun ChatScreen(
 private fun ChatInputBar(
     state: ChatUiState,
     viewModel: ChatViewModel,
-    onVoice: () -> Unit,
 ) {
     val last = state.messages.lastOrNull()
     val canRetry = !state.streaming && last?.role == "assistant" &&
@@ -385,15 +338,6 @@ private fun ChatInputBar(
                     maxLines = 4,
                     shape = RoundedCornerShape(22.dp),
                     enabled = !state.streaming,
-                    trailingIcon = {
-                        TextButton(
-                            onClick = onVoice,
-                            enabled = !state.streaming,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                        ) {
-                            Text("🎤", fontSize = 18.sp)
-                        }
-                    },
                 )
                 Spacer(Modifier.width(8.dp))
                 if (state.streaming) {
@@ -752,12 +696,6 @@ private data class Bubble(
     val avatar: Boolean = false,
     val streaming: Boolean = false,
 )
-
-private fun voiceIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-    putExtra(RecognizerIntent.EXTRA_PROMPT, "说点什么吧")
-}
 
 private const val SENTENCE_END = "。！？!?…\n"
 
