@@ -113,7 +113,10 @@ fun ChatScreen(
         val chunk = text.trim()
         if (chunk.isNotEmpty()) {
             if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-                voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt) { tts.speakChunk(chunk) }
+                // 只用爱莉音色；服务不可用就静默，不退回系统女声
+                voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt) { error ->
+                    viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
+                }
             } else {
                 tts.speakChunk(chunk)
             }
