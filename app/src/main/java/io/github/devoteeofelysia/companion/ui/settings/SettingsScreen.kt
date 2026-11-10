@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.BuildConfig
 import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.data.settings.SettingsStore
 import io.github.devoteeofelysia.companion.notify.CompanionNotifier
 import io.github.devoteeofelysia.companion.notify.NotificationRunner
 import io.github.devoteeofelysia.companion.reminder.ReminderScheduler
@@ -70,6 +73,13 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = 6)
     val ttsEnabled by remember { settings.ttsEnabled }
         .collectAsStateWithLifecycle(initialValue = false)
+    val voiceMode by remember { settings.voiceMode }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.VOICE_SYSTEM)
+    val voiceUrl by remember { settings.voiceUrl }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_URL)
+    val voiceRef by remember { settings.voiceRef }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_REF)
+    var voiceTest by remember { mutableStateOf<String?>(null) }
     val hasPermission = CompanionNotifier.hasPermission(context)
 
     var pendingUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -215,9 +225,75 @@ fun SettingsScreen(onBack: () -> Unit) {
                     checked = ttsEnabled,
                     onCheckedChange = { value ->
                         scope.launch { settings.setTtsEnabled(value) }
-                        if (!value) app.container.tts.stop()
+                        if (!value) {
+                            app.container.tts.stop()
+                            app.container.voiceClient.stop()
+                        }
                     },
                 )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Text("音色", style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = voiceMode == SettingsStore.VOICE_SYSTEM,
+                    onClick = { scope.launch { settings.setVoiceMode(SettingsStore.VOICE_SYSTEM) } },
+                    label = { Text("系统女声") },
+                )
+                FilterChip(
+                    selected = voiceMode == SettingsStore.VOICE_ELYSIA,
+                    onClick = { scope.launch { settings.setVoiceMode(SettingsStore.VOICE_ELYSIA) } },
+                    label = { Text("爱莉（局域网）") },
+                )
+            }
+            if (voiceMode == SettingsStore.VOICE_ELYSIA) {
+                Text(
+                    "需要电脑上跑着 GPT-SoVITS 服务（E:\\GPT-SoVITS\\v2pp）。连不上时会自动退回系统女声。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+                OutlinedTextField(
+                    value = voiceUrl,
+                    onValueChange = { scope.launch { settings.setVoiceUrl(it) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    label = { Text("服务地址") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = voiceRef,
+                    onValueChange = { scope.launch { settings.setVoiceRef(it) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    label = { Text("参考音路径（电脑上的）") },
+                    singleLine = true,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        voiceTest = "测试中…"
+                        app.container.voiceClient.speak(
+                            "测试一下，听得见吗？",
+                            voiceUrl,
+                            voiceRef,
+                        ) { error ->
+                            voiceTest = "连接失败：${error.message ?: error.javaClass.simpleName}"
+                        }
+                        scope.launch {
+                            kotlinx.coroutines.delay(1200)
+                            if (voiceTest == "测试中…") voiceTest = "已发送，能听到声音就说明通了"
+                        }
+                    }) { Text("试听一句") }
+                    voiceTest?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             if (BuildConfig.DEBUG) {

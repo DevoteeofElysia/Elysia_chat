@@ -80,6 +80,7 @@ import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.R
 import io.github.devoteeofelysia.companion.data.chat.StickerCodec
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
+import io.github.devoteeofelysia.companion.data.settings.SettingsStore
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,8 +97,26 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val tts = app.container.tts
+    val voiceClient = app.container.voiceClient
     val ttsEnabled by remember { app.container.settings.ttsEnabled }
         .collectAsStateWithLifecycle(initialValue = false)
+    val voiceMode by remember { app.container.settings.voiceMode }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.VOICE_SYSTEM)
+    val voiceUrl by remember { app.container.settings.voiceUrl }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_URL)
+    val voiceRef by remember { app.container.settings.voiceRef }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_REF)
+
+    val speak: (String) -> Unit = { text ->
+        val chunk = text.trim()
+        if (chunk.isNotEmpty()) {
+            if (voiceMode == SettingsStore.VOICE_ELYSIA) {
+                voiceClient.speak(chunk, voiceUrl, voiceRef) { tts.speakChunk(chunk) }
+            } else {
+                tts.speakChunk(chunk)
+            }
+        }
+    }
     val pendingGreeting by remember { app.container.settings.pendingGreeting }
         .collectAsStateWithLifecycle(initialValue = null)
     var showKeyDialog by remember { mutableStateOf(false) }
@@ -134,7 +153,7 @@ fun ChatScreen(
             while (index < content.length) {
                 if (content[index] in SENTENCE_END) {
                     val chunk = content.substring(start, index + 1)
-                    if (chunk.isNotBlank()) tts.speakChunk(chunk)
+                    if (chunk.isNotBlank()) speak(chunk)
                     start = index + 1
                 }
                 index++
@@ -143,13 +162,16 @@ fun ChatScreen(
         }
 
         if (message.status == "done" && ttsCursor < content.length) {
-            tts.speakChunk(content.substring(ttsCursor))
+            speak(content.substring(ttsCursor))
             ttsCursor = content.length
         }
     }
 
     DisposableEffect(Unit) {
-        onDispose { tts.stop() }
+        onDispose {
+            tts.stop()
+            voiceClient.stop()
+        }
     }
 
 
@@ -229,7 +251,7 @@ fun ChatScreen(
                     state = state,
                     listState = listState,
                     onCopy = { clipboard.setText(AnnotatedString(it)) },
-                    onSpeak = { tts.speak(it) },
+                    onSpeak = speak,
                     onDelete = { bubble, forget ->
                         if (forget) {
                             forgetTarget = bubble
