@@ -68,6 +68,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = 23)
     val dndEnd by remember { settings.dndEndHour }
         .collectAsStateWithLifecycle(initialValue = 6)
+    val ttsEnabled by remember { settings.ttsEnabled }
+        .collectAsStateWithLifecycle(initialValue = false)
     val hasPermission = CompanionNotifier.hasPermission(context)
 
     var pendingUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -197,6 +199,27 @@ fun SettingsScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.outline,
             )
 
+            HorizontalDivider(Modifier.padding(vertical = 16.dp))
+
+            SectionTitle("语音")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("自动朗读", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "打开后她一边输出一边读，不用点。用系统 TTS，离线、不花 API 钱。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = ttsEnabled,
+                    onCheckedChange = { value ->
+                        scope.launch { settings.setTtsEnabled(value) }
+                        if (!value) app.container.tts.stop()
+                    },
+                )
+            }
+
             if (BuildConfig.DEBUG) {
                 Spacer(Modifier.height(16.dp))
                 Text("调试", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
@@ -281,7 +304,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             SectionTitle("关于")
             Text(
-                "爱莉希雅 · 陪伴 v1.0.0\n非官方同人作品，角色版权归米哈游所有，仅个人非商业使用。\n开源协议 MIT。",
+                "爱莉希雅 · 陪伴 v${BuildConfig.VERSION_NAME}\n非官方同人作品，角色版权归米哈游所有，仅个人非商业使用。\n开源协议 MIT。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

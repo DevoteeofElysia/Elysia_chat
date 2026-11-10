@@ -1,5 +1,13 @@
 package io.github.devoteeofelysia.companion.ui.chat
 
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -53,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +80,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.devoteeofelysia.companion.CompanionApp
@@ -92,6 +103,9 @@ fun ChatScreen(
 
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val tts = app.container.tts
+    val ttsEnabled by remember { app.container.settings.ttsEnabled }
+        .collectAsStateWithLifecycle(initialValue = false)
     val pendingGreeting by remember { app.container.settings.pendingGreeting }
         .collectAsStateWithLifecycle(initialValue = null)
     var showKeyDialog by remember { mutableStateOf(false) }
@@ -99,8 +113,76 @@ fun ChatScreen(
     var testing by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(state.hasKey) {
-        if (!state.hasKey) showKeyDialog = true
+    var spokenMessageId by remember { mutableStateOf<Long?>(null) }
+    var ttsCursor by remember { mutableStateOf(0) }
+    var ttsStreamId by remember { mutableStateOf(0L) }
+    val lastMessage = state.messages.lastOrNull()
+
+    // 流式朗读：她一边输出，文字一边被按句送进 TTS，不用等整条说完
+    LaunchedEffect(lastMessage?.id, lastMessage?.content?.length, lastMessage?.status, ttsEnabled) {
+        val message = lastMessage ?: return@LaunchedEffect
+        if (!ttsEnabled || message.role != "assistant") return@LaunchedEffect
+
+        if (spokenMessageId == null) {
+            // 刚打开 App，不朗读历史消息
+            spokenMessageId = message.id
+            ttsCursor = message.content.length
+            return@LaunchedEffect
+        }
+
+        if (message.id != ttsStreamId) {
+            ttsStreamId = message.id
+            ttsCursor = 0
+        }
+
+        val content = message.content
+        if (content.length > ttsCursor) {
+            var start = ttsCursor
+            var index = ttsCursor
+            while (index < content.length) {
+                if (content[index] in SENTENCE_END) {
+                    val chunk = content.substring(start, index + 1)
+                    if (chunk.isNotBlank()) tts.speakChunk(chunk)
+                    start = index + 1
+                }
+                index++
+            }
+            ttsCursor = start
+        }
+
+        if (message.status == "done" && ttsCursor < content.length) {
+            tts.speakChunk(content.substring(ttsCursor))
+            ttsCursor = content.length
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { tts.stop() }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!text.isNullOrBlank()) {
+                viewModel.onInputChange((state.input + text).trim())
+            }
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            runCatching { voiceLauncher.launch(voiceIntent()) }
+                .onFailure {
+                    viewModel.setError("这台手机没给第三方应用语音识别服务，可以用键盘上的麦克风说话")
+                }
+        }
+    }
+
+    LaunchedEffect(state.hasKey) {        if (!state.hasKey) showKeyDialog = true
     }
 
     Scaffold(
@@ -131,7 +213,29 @@ fun ChatScreen(
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             ) {
-                ChatInputBar(state = state, viewModel = viewModel)
+                ChatInputBar(
+                    state = state,
+                    viewModel = viewModel,
+                    onVoice = {
+                        when {
+                            !SpeechRecognizer.isRecognitionAvailable(context) -> {
+                                viewModel.setError("这台手机没给第三方应用语音识别服务，可以用键盘上的麦克风说话")
+                            }
+
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO,
+                            ) == PackageManager.PERMISSION_GRANTED -> {
+                                runCatching { voiceLauncher.launch(voiceIntent()) }
+                                    .onFailure {
+                                        viewModel.setError("这台手机没给第三方应用语音识别服务，可以用键盘上的麦克风说话")
+                                    }
+                            }
+
+                            else -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                )
             }
         },
     ) { inner ->
@@ -171,6 +275,7 @@ fun ChatScreen(
                     state = state,
                     listState = listState,
                     onCopy = { clipboard.setText(AnnotatedString(it)) },
+                    onSpeak = { tts.speak(it) },
                     onDelete = { bubble, forget ->
                         if (forget) {
                             forgetTarget = bubble
@@ -248,7 +353,11 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatInputBar(state: ChatUiState, viewModel: ChatViewModel) {
+private fun ChatInputBar(
+    state: ChatUiState,
+    viewModel: ChatViewModel,
+    onVoice: () -> Unit,
+) {
     val last = state.messages.lastOrNull()
     val canRetry = !state.streaming && last?.role == "assistant" &&
         (last.status == "error" || last.status == "interrupted")
@@ -276,6 +385,15 @@ private fun ChatInputBar(state: ChatUiState, viewModel: ChatViewModel) {
                     maxLines = 4,
                     shape = RoundedCornerShape(22.dp),
                     enabled = !state.streaming,
+                    trailingIcon = {
+                        TextButton(
+                            onClick = onVoice,
+                            enabled = !state.streaming,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            Text("🎤", fontSize = 18.sp)
+                        }
+                    },
                 )
                 Spacer(Modifier.width(8.dp))
                 if (state.streaming) {
@@ -303,6 +421,7 @@ private fun MessageList(
     state: ChatUiState,
     listState: LazyListState,
     onCopy: (String) -> Unit,
+    onSpeak: (String) -> Unit,
     onDelete: (Bubble, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -338,7 +457,7 @@ private fun MessageList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(count = bubbles.size, key = { bubbles[it].key }) { index ->
-            BubbleRow(bubbles[index], onCopy = onCopy, onDelete = onDelete)
+            BubbleRow(bubbles[index], onCopy = onCopy, onSpeak = onSpeak, onDelete = onDelete)
         }
     }
 }
@@ -348,6 +467,7 @@ private fun MessageList(
 private fun BubbleRow(
     bubble: Bubble,
     onCopy: (String) -> Unit,
+    onSpeak: (String) -> Unit,
     onDelete: (Bubble, Boolean) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -400,6 +520,15 @@ private fun BubbleRow(
                     onClick = {
                         menu = false
                         onCopy(text)
+                    },
+                )
+            }
+            if (!bubble.isUser && !text.isNullOrBlank()) {
+                DropdownMenuItem(
+                    text = { Text("重读") },
+                    onClick = {
+                        menu = false
+                        onSpeak(text)
                     },
                 )
             }
@@ -623,6 +752,14 @@ private data class Bubble(
     val avatar: Boolean = false,
     val streaming: Boolean = false,
 )
+
+private fun voiceIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+    putExtra(RecognizerIntent.EXTRA_PROMPT, "说点什么吧")
+}
+
+private const val SENTENCE_END = "。！？!?…\n"
 
 private val StickerMap = mapOf(
     "praise" to R.drawable.sticker_praise,

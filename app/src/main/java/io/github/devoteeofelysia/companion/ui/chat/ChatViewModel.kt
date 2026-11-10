@@ -75,6 +75,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _ui.update { it.copy(error = null) }
     }
 
+    fun setError(message: String) {
+        _ui.update { it.copy(error = message) }
+    }
+
     fun deleteMessage(id: Long) {
         if (id == assistantId && _ui.value.streaming) {
             job?.cancel()

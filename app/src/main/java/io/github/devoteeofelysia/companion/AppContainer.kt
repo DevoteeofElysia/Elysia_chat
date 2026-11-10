@@ -11,6 +11,7 @@ import io.github.devoteeofelysia.companion.data.remote.DeepSeekClient
 import io.github.devoteeofelysia.companion.data.repo.ChatRepository
 import io.github.devoteeofelysia.companion.data.secure.KeyVault
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.speech.TtsSpeaker
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 
@@ -58,6 +59,8 @@ class AppContainer(context: Context) {
     val backupManager: BackupManager by lazy {
         BackupManager(appContext, this)
     }
+
+    val tts: TtsSpeaker by lazy { TtsSpeaker(appContext) }
 
     fun today(): String = LocalDate.now().toString()
 }

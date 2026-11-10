@@ -22,6 +22,7 @@ class SettingsStore(private val context: Context) {
     val dndEndHour: Flow<Int> = context.dataStore.data.map { it[KEY_DND_END] ?: DEFAULT_DND_END }
     val onboardingDone: Flow<Boolean> = context.dataStore.data.map { it[KEY_ONBOARDING] ?: false }
     val pendingGreeting: Flow<String?> = context.dataStore.data.map { it[KEY_PENDING_GREETING] }
+    val ttsEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_TTS] ?: false }
 
     suspend fun setModel(value: String) {
         context.dataStore.edit { it[KEY_MODEL] = value }
@@ -50,6 +51,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             if (text.isNullOrBlank()) prefs.remove(KEY_PENDING_GREETING) else prefs[KEY_PENDING_GREETING] = text
         }
+    }
+
+    suspend fun setTtsEnabled(value: Boolean) {
+        context.dataStore.edit { it[KEY_TTS] = value }
     }
 
     suspend fun stickerCount(date: String): Int {
@@ -81,5 +86,6 @@ class SettingsStore(private val context: Context) {
         private val KEY_DND_END = intPreferencesKey("dnd_end_hour")
         private val KEY_ONBOARDING = booleanPreferencesKey("onboarding_done")
         private val KEY_PENDING_GREETING = stringPreferencesKey("pending_greeting")
+        private val KEY_TTS = booleanPreferencesKey("tts_enabled")
     }
 }
