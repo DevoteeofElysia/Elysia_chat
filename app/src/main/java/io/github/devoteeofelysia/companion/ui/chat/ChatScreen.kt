@@ -109,31 +109,18 @@ fun ChatScreen(
     val voicePrompt by remember { app.container.settings.voicePrompt }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_PROMPT)
 
-    var revealedId by remember { mutableStateOf(0L) }
+    var pendingVoiceId by remember { mutableStateOf(0L) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
-    val speak: (String, Long) -> Unit = { text, messageId ->
+    val speak: (String, Long) -> Unit = { text, _ ->
         val chunk = text.trim()
         if (chunk.isNotEmpty()) {
             if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-                // 只用爱莉音色；声音真正开始播时才让文字露出来
-                voiceClient.speak(
-                    chunk,
-                    voiceUrl,
-                    voiceRef,
-                    voicePrompt,
-                    onStart = {
-                        mainHandler.post {
-                            if (messageId > 0) revealedId = messageId
-                        }
-                    },
-                ) { error ->
+                voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt) { error ->
                     mainHandler.post {
-                        if (messageId > 0) revealedId = messageId
                         viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
                     }
                 }
             } else {
-                if (messageId > 0) revealedId = messageId
                 tts.speakChunk(chunk)
             }
         }
@@ -160,13 +147,20 @@ fun ChatScreen(
             // 刚打开 App，不朗读历史消息
             spokenMessageId = message.id
             ttsStreamId = message.id
+            pendingVoiceId = 0L
             return@LaunchedEffect
         }
 
         if (message.id != ttsStreamId) {
             ttsStreamId = message.id
             ttsSegmentCount = 0
+            // 只对本次新来的这条做"声音好了再出字"
+            pendingVoiceId = if (voiceMode == SettingsStore.VOICE_ELYSIA && ttsEnabled) message.id else 0L
             if (voiceMode == SettingsStore.VOICE_ELYSIA) voiceClient.beginSession(message.id)
+        }
+
+        if (message.status == "error" || message.status == "interrupted") {
+            pendingVoiceId = 0L
         }
 
         val sentences = splitForSpeech(message.content, message.status == "done")
@@ -181,10 +175,10 @@ fun ChatScreen(
                 ttsEndedId = message.id
                 voiceClient.endSession(
                     message.id,
-                    onReady = { mainHandler.post { revealedId = message.id } },
+                    onReady = { mainHandler.post { pendingVoiceId = 0L } },
                 ) { error ->
                     mainHandler.post {
-                        revealedId = message.id
+                        pendingVoiceId = 0L
                         viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
                     }
                 }
@@ -192,7 +186,7 @@ fun ChatScreen(
         } else if (message.status == "done" && ttsEndedId != message.id) {
             ttsEndedId = message.id
             sentences.forEach { tts.speakChunk(it) }
-            revealedId = message.id
+            pendingVoiceId = 0L
         }
     }
 
@@ -281,14 +275,7 @@ fun ChatScreen(
                     listState = listState,
                     onCopy = { clipboard.setText(AnnotatedString(it)) },
                     onSpeak = { text, id -> speak(text, id) },
-                    hiddenId = if (
-                        voiceMode == SettingsStore.VOICE_ELYSIA &&
-                        ttsEnabled &&
-                        lastMessage?.role == "assistant" &&
-                        lastMessage.id != revealedId &&
-                        lastMessage.status != "error" &&
-                        lastMessage.status != "interrupted"
-                    ) lastMessage.id else 0L,
+                    hiddenId = pendingVoiceId,
                     onDelete = { bubble, forget ->
                         if (forget) {
                             forgetTarget = bubble
