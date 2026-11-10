@@ -106,12 +106,14 @@ fun ChatScreen(
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_URL)
     val voiceRef by remember { app.container.settings.voiceRef }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_REF)
+    val voicePrompt by remember { app.container.settings.voicePrompt }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_PROMPT)
 
     val speak: (String) -> Unit = { text ->
         val chunk = text.trim()
         if (chunk.isNotEmpty()) {
             if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-                voiceClient.speak(chunk, voiceUrl, voiceRef) { tts.speakChunk(chunk) }
+                voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt) { tts.speakChunk(chunk) }
             } else {
                 tts.speakChunk(chunk)
             }

@@ -40,12 +40,18 @@ class ElysiaVoiceClient(private val context: Context) {
     @Volatile
     private var generation = 0
 
-    fun speak(text: String, baseUrl: String, refPath: String, onError: (Throwable) -> Unit) {
+    fun speak(
+        text: String,
+        baseUrl: String,
+        refPath: String,
+        promptText: String,
+        onError: (Throwable) -> Unit,
+    ) {
         val gen = generation
         scope.launch {
             mutex.withLock {
                 if (gen != generation) return@withLock
-                val bytes = runCatching { synthesize(text, baseUrl, refPath) }
+                val bytes = runCatching { synthesize(text, baseUrl, refPath, promptText) }
                     .getOrElse { error ->
                         onError(error)
                         return@withLock
@@ -65,13 +71,18 @@ class ElysiaVoiceClient(private val context: Context) {
         player = null
     }
 
-    private suspend fun synthesize(text: String, baseUrl: String, refPath: String): ByteArray =
+    private suspend fun synthesize(
+        text: String,
+        baseUrl: String,
+        refPath: String,
+        promptText: String,
+    ): ByteArray =
         withContext(Dispatchers.IO) {
             val payload = buildJsonObject {
                 put("text", text)
                 put("text_lang", "zh")
                 put("ref_audio_path", refPath)
-                put("prompt_text", "")
+                put("prompt_text", promptText)
                 put("prompt_lang", "zh")
                 put("text_split_method", "cut0")
                 put("batch_size", 1)

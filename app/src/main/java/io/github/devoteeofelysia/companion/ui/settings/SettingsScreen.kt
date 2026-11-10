@@ -79,6 +79,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_URL)
     val voiceRef by remember { settings.voiceRef }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_REF)
+    val voicePrompt by remember { settings.voicePrompt }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_PROMPT)
     var voiceTest by remember { mutableStateOf<String?>(null) }
     val hasPermission = CompanionNotifier.hasPermission(context)
 
@@ -271,6 +273,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                     label = { Text("参考音路径（电脑上的）") },
                     singleLine = true,
                 )
+                OutlinedTextField(
+                    value = voicePrompt,
+                    onValueChange = { scope.launch { settings.setVoicePrompt(it) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    label = { Text("参考音文本（要和录音内容一致）") },
+                    maxLines = 3,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         voiceTest = "测试中…"
@@ -278,6 +289,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             "测试一下，听得见吗？",
                             voiceUrl,
                             voiceRef,
+                            voicePrompt,
                         ) { error ->
                             voiceTest = "连接失败：${error.message ?: error.javaClass.simpleName}"
                         }

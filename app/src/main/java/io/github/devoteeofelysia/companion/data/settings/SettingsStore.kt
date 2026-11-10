@@ -26,6 +26,7 @@ class SettingsStore(private val context: Context) {
     val voiceMode: Flow<String> = context.dataStore.data.map { it[KEY_VOICE_MODE] ?: VOICE_SYSTEM }
     val voiceUrl: Flow<String> = context.dataStore.data.map { it[KEY_VOICE_URL] ?: DEFAULT_VOICE_URL }
     val voiceRef: Flow<String> = context.dataStore.data.map { it[KEY_VOICE_REF] ?: DEFAULT_VOICE_REF }
+    val voicePrompt: Flow<String> = context.dataStore.data.map { it[KEY_VOICE_PROMPT] ?: DEFAULT_VOICE_PROMPT }
 
     suspend fun setModel(value: String) {
         context.dataStore.edit { it[KEY_MODEL] = value }
@@ -72,6 +73,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_VOICE_REF] = value }
     }
 
+    suspend fun setVoicePrompt(value: String) {
+        context.dataStore.edit { it[KEY_VOICE_PROMPT] = value }
+    }
+
     suspend fun stickerCount(date: String): Int {
         val prefs = context.dataStore.data.first()
         return if (prefs[KEY_STICKER_DATE] == date) prefs[KEY_STICKER_COUNT] ?: 0 else 0
@@ -94,7 +99,8 @@ class SettingsStore(private val context: Context) {
         const val VOICE_SYSTEM = "system"
         const val VOICE_ELYSIA = "elysia"
         const val DEFAULT_VOICE_URL = "http://127.0.0.1:9880"
-        const val DEFAULT_VOICE_REF = "E:\\GPT-SoVITS\\ref\\user_cut.wav"
+        const val DEFAULT_VOICE_REF = "E:\\GPT-SoVITS\\ref\\ref_seg.wav"
+        const val DEFAULT_VOICE_PROMPT = "暂且就叫她乐土答案室吧，是不是很简单易懂的名字？"
 
         private val KEY_MODEL = stringPreferencesKey("model")
         private val KEY_BUDGET = doublePreferencesKey("daily_budget_cny")
@@ -109,5 +115,6 @@ class SettingsStore(private val context: Context) {
         private val KEY_VOICE_MODE = stringPreferencesKey("voice_mode")
         private val KEY_VOICE_URL = stringPreferencesKey("voice_url")
         private val KEY_VOICE_REF = stringPreferencesKey("voice_ref")
+        private val KEY_VOICE_PROMPT = stringPreferencesKey("voice_prompt")
     }
 }
