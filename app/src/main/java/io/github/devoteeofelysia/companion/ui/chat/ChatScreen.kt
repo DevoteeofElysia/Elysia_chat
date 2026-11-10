@@ -127,46 +127,35 @@ fun ChatScreen(
     var testMessage by remember { mutableStateOf<String?>(null) }
 
     var spokenMessageId by remember { mutableStateOf<Long?>(null) }
-    var ttsCursor by remember { mutableStateOf(0) }
+    var spokenPartCount by remember { mutableStateOf(0) }
     var ttsStreamId by remember { mutableStateOf(0L) }
     val lastMessage = state.messages.lastOrNull()
 
-    // 流式朗读：她一边输出，文字一边被按句送进 TTS，不用等整条说完
+    // 朗读：按气泡切（<msg> 分隔），每个气泡读一次；最后一段等流式结束再读
     LaunchedEffect(lastMessage?.id, lastMessage?.content?.length, lastMessage?.status, ttsEnabled) {
         val message = lastMessage ?: return@LaunchedEffect
         if (!ttsEnabled || message.role != "assistant") return@LaunchedEffect
 
+        val parts = message.content.split("<msg>")
+
         if (spokenMessageId == null) {
             // 刚打开 App，不朗读历史消息
             spokenMessageId = message.id
-            ttsCursor = message.content.length
+            spokenPartCount = parts.size
             return@LaunchedEffect
         }
 
         if (message.id != ttsStreamId) {
             ttsStreamId = message.id
-            ttsCursor = 0
+            spokenPartCount = 0
         }
 
-        val content = message.content
-        if (content.length > ttsCursor) {
-            var start = ttsCursor
-            var index = ttsCursor
-            while (index < content.length) {
-                if (content[index] in SENTENCE_END) {
-                    val chunk = content.substring(start, index + 1)
-                    if (chunk.isNotBlank()) speak(chunk)
-                    start = index + 1
-                }
-                index++
-            }
-            ttsCursor = start
+        val complete = if (message.status == "done") parts.size else parts.size - 1
+        for (index in spokenPartCount until complete) {
+            val clean = parts[index].replace(Regex("<sticker:\\w+>"), "").trim()
+            if (clean.isNotEmpty()) speak(clean)
         }
-
-        if (message.status == "done" && ttsCursor < content.length) {
-            speak(content.substring(ttsCursor))
-            ttsCursor = content.length
-        }
+        if (complete > spokenPartCount) spokenPartCount = complete
     }
 
     DisposableEffect(Unit) {
