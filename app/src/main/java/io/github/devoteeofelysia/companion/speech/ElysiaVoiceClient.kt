@@ -32,6 +32,7 @@ class ElysiaVoiceClient(private val context: Context) {
         val baseUrl: String,
         val refPath: String,
         val promptText: String,
+        val onStart: () -> Unit,
         val onError: (Throwable) -> Unit,
     )
 
@@ -59,7 +60,10 @@ class ElysiaVoiceClient(private val context: Context) {
                         continue
                     }
                 if (gen != generation) continue
-                runCatching { playBlocking(bytes) }
+                runCatching {
+                    job.onStart()
+                    playBlocking(bytes)
+                }
             }
         }
     }
@@ -69,13 +73,14 @@ class ElysiaVoiceClient(private val context: Context) {
         baseUrl: String,
         refPath: String,
         promptText: String,
+        onStart: () -> Unit = {},
         onError: (Throwable) -> Unit,
     ) {
         val clean = text.replace(Regex("<[^>]+>"), "")
             .replace(Regex("[♪♫～~]+"), "")
             .trim()
         if (clean.none { it.isLetterOrDigit() }) return
-        queue.trySend(Job(clean, baseUrl, refPath, promptText, onError))
+        queue.trySend(Job(clean, baseUrl, refPath, promptText, onStart, onError))
     }
 
     fun stop() {

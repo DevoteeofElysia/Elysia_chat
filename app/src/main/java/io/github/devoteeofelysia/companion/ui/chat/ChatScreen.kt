@@ -109,15 +109,31 @@ fun ChatScreen(
     val voicePrompt by remember { app.container.settings.voicePrompt }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_PROMPT)
 
-    val speak: (String) -> Unit = { text ->
+    var revealedId by remember { mutableStateOf(0L) }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val speak: (String, Long) -> Unit = { text, messageId ->
         val chunk = text.trim()
         if (chunk.isNotEmpty()) {
             if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-                // 只用爱莉音色；服务不可用就静默，不退回系统女声
-                voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt) { error ->
-                    viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
+                // 只用爱莉音色；声音真正开始播时才让文字露出来
+                voiceClient.speak(
+                    chunk,
+                    voiceUrl,
+                    voiceRef,
+                    voicePrompt,
+                    onStart = {
+                        mainHandler.post {
+                            if (messageId > 0) revealedId = messageId
+                        }
+                    },
+                ) { error ->
+                    mainHandler.post {
+                        if (messageId > 0) revealedId = messageId
+                        viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
+                    }
                 }
             } else {
+                if (messageId > 0) revealedId = messageId
                 tts.speakChunk(chunk)
             }
         }
@@ -159,7 +175,7 @@ fun ChatScreen(
                 .replace(Regex("<sticker:\\w+>"), "")
                 .replace(Regex("[♪♫～~]+"), "")
                 .trim()
-            if (clean.isNotEmpty()) speak(clean)
+            if (clean.isNotEmpty()) speak(clean, message.id)
         }
         if (complete > spokenPartCount) spokenPartCount = complete
     }
@@ -248,7 +264,15 @@ fun ChatScreen(
                     state = state,
                     listState = listState,
                     onCopy = { clipboard.setText(AnnotatedString(it)) },
-                    onSpeak = speak,
+                    onSpeak = { text, id -> speak(text, id) },
+                    hiddenId = if (
+                        voiceMode == SettingsStore.VOICE_ELYSIA &&
+                        ttsEnabled &&
+                        lastMessage?.role == "assistant" &&
+                        lastMessage.id != revealedId &&
+                        lastMessage.status != "error" &&
+                        lastMessage.status != "interrupted"
+                    ) lastMessage.id else 0L,
                     onDelete = { bubble, forget ->
                         if (forget) {
                             forgetTarget = bubble
@@ -384,11 +408,12 @@ private fun MessageList(
     state: ChatUiState,
     listState: LazyListState,
     onCopy: (String) -> Unit,
-    onSpeak: (String) -> Unit,
+    onSpeak: (String, Long) -> Unit,
+    hiddenId: Long,
     onDelete: (Bubble, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bubbles = remember(state.messages) { buildBubbles(state.messages) }
+    val bubbles = remember(state.messages, hiddenId) { buildBubbles(state.messages, hiddenId) }
     var initialized by remember { mutableStateOf(false) }
 
     // 键盘弹出时把列表顶到最后一条，像微信那样跟着键盘走
@@ -430,7 +455,7 @@ private fun MessageList(
 private fun BubbleRow(
     bubble: Bubble,
     onCopy: (String) -> Unit,
-    onSpeak: (String) -> Unit,
+    onSpeak: (String, Long) -> Unit,
     onDelete: (Bubble, Boolean) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -491,7 +516,7 @@ private fun BubbleRow(
                     text = { Text("重读") },
                     onClick = {
                         menu = false
-                        onSpeak(text)
+                        onSpeak(text, bubble.messageId)
                     },
                 )
             }
@@ -727,7 +752,7 @@ private val StickerMap = mapOf(
     "listening" to R.drawable.sticker_listening,
 )
 
-private fun buildBubbles(messages: List<ChatMessageEntity>): List<Bubble> {
+private fun buildBubbles(messages: List<ChatMessageEntity>, hiddenId: Long = 0L): List<Bubble> {
     val result = mutableListOf<Bubble>()
     messages.forEach { message ->
         if (message.role == "user") {
@@ -740,8 +765,38 @@ private fun buildBubbles(messages: List<ChatMessageEntity>): List<Bubble> {
             return@forEach
         }
 
-        if (message.content.isBlank()) {
-            if (message.status == "streaming") {
+        // 声音还没起来：先只显示"思考中"的转圈
+        if (message.id == hiddenId) {
+            result += Bubble(
+                key = "a${message.id}_thinking",
+                isUser = false,
+                messageId = message.id,
+                text = "",
+                avatar = true,
+                streaming = true,
+            )
+            return@forEach
+        }
+
+        // 所有分段合并成一个气泡
+        val text = message.content
+            .replace("<msg>", " ")
+            .replace(Regex("<sticker:\\w+>"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        if (text.isEmpty()) {
+            val stickerId = Regex("<sticker:(\\w+)>").find(message.content)?.groupValues?.get(1)
+            val res = stickerId?.let { StickerMap[it] }
+            if (res != null) {
+                result += Bubble(
+                    key = "a${message.id}_sticker",
+                    isUser = false,
+                    messageId = message.id,
+                    sticker = res,
+                    avatar = true,
+                )
+            } else if (message.status == "streaming") {
                 result += Bubble(
                     key = "a${message.id}_stream",
                     isUser = false,
@@ -754,41 +809,14 @@ private fun buildBubbles(messages: List<ChatMessageEntity>): List<Bubble> {
             return@forEach
         }
 
-        val parts = message.content.split("<msg>")
-        var first = true
-        parts.forEachIndexed { partIndex, rawPart ->
-            val pieces = StickerCodec.parse(rawPart)
-            pieces.forEachIndexed { segmentIndex, piece ->
-                val isLast = partIndex == parts.lastIndex && segmentIndex == pieces.lastIndex
-                val key = "a${message.id}_${partIndex}_$segmentIndex"
-                val stickerRes = piece.stickerId?.let { StickerMap[it] }
-
-                if (piece.text != null) {
-                    result += Bubble(
-                        key = key,
-                        isUser = false,
-                        messageId = message.id,
-                        partIndex = partIndex,
-                        segmentIndex = segmentIndex,
-                        text = piece.text,
-                        avatar = first,
-                        streaming = isLast && message.status == "streaming",
-                    )
-                    first = false
-                } else if (stickerRes != null) {
-                    result += Bubble(
-                        key = key,
-                        isUser = false,
-                        messageId = message.id,
-                        partIndex = partIndex,
-                        segmentIndex = segmentIndex,
-                        sticker = stickerRes,
-                        avatar = first,
-                    )
-                    first = false
-                }
-            }
-        }
+        result += Bubble(
+            key = "a${message.id}",
+            isUser = false,
+            messageId = message.id,
+            text = text,
+            avatar = true,
+            streaming = message.status == "streaming",
+        )
     }
     return result
 }
