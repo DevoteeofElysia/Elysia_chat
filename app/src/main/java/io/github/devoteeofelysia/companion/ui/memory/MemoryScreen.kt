@@ -129,7 +129,7 @@ fun MemoryScreen(onBack: () -> Unit) {
                     Text("清空全部记忆", color = MaterialTheme.colorScheme.error)
                 }
                 Text(
-                    text = "只清空事实与摘要，原始聊天记录仍按 7 天自动清理。",
+                    text = "事实、摘要、窗口和聊天记录会一起清空；API Key 和提醒不受影响。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline,
                 )
@@ -161,13 +161,14 @@ fun MemoryScreen(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("清空全部记忆？") },
-            text = { Text("事实、摘要、窗口都会被删除，无法恢复。") },
+            text = { Text("事实、摘要、窗口和聊天记录都会被删除，无法恢复。") },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
                         db.factDao().clear()
                         db.summaryDao().clear()
                         db.summaryWindowDao().clear()
+                        db.chatDao().clear()
                     }
                     confirmClear = false
                 }) { Text("清空", color = MaterialTheme.colorScheme.error) }
