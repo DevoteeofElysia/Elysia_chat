@@ -3,6 +3,7 @@ package io.github.devoteeofelysia.companion.data.backup
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import androidx.room.withTransaction
 import io.github.devoteeofelysia.companion.AppContainer
 import io.github.devoteeofelysia.companion.data.db.EmotionDiaryEntity
 import io.github.devoteeofelysia.companion.data.db.FactEntity
@@ -169,96 +170,98 @@ class BackupManager(
         val db = container.db
         val now = System.currentTimeMillis()
 
-        db.factDao().clear()
-        db.summaryDao().clear()
-        db.memoryVectorDao().clear()
-        db.emotionDiaryDao().clear()
-        db.reminderDao().clear()
+        db.withTransaction {
+            db.factDao().clear()
+            db.summaryDao().clear()
+            db.memoryVectorDao().clear()
+            db.emotionDiaryDao().clear()
+            db.reminderDao().clear()
 
-        db.factDao().insertAll(
-            payload.facts.map {
-                FactEntity(
-                    id = it.id,
-                    subject = it.subject,
-                    predicate = it.predicate,
-                    objectText = it.objectText,
-                    confidence = it.confidence,
-                    firstSeenAt = it.firstSeenAt,
-                    lastConfirmedAt = it.lastConfirmedAt,
-                    expiresAt = it.expiresAt,
-                    status = it.status,
-                    supersededBy = it.supersededBy,
-                    sourceMessageId = it.sourceMessageId,
-                    sourceSummaryId = it.sourceSummaryId,
-                    notes = it.notes,
-                )
-            }
-        )
-        db.summaryDao().insertAll(
-            payload.summaries.map {
-                SummaryEntity(
-                    id = it.id,
-                    windowId = it.windowId,
-                    windowStart = it.windowStart,
-                    windowEnd = it.windowEnd,
-                    summaryText = it.summaryText,
-                    emotionTone = it.emotionTone,
-                    relationDelta = it.relationDelta,
-                    keyEventsJson = it.keyEventsJson,
-                    sourceMessageCount = it.sourceMessageCount,
-                    model = it.model,
-                    tokenUsage = it.tokenUsage,
-                    createdAt = it.createdAt,
-                )
-            }
-        )
-        db.memoryVectorDao().insertAll(
-            payload.vectors.map {
-                MemoryVectorEntity(
-                    ownerType = it.ownerType,
-                    ownerId = it.ownerId,
-                    embedding = Base64.decode(it.embeddingBase64, Base64.NO_WRAP),
-                    dim = it.dim,
-                    model = it.model,
-                    createdAt = it.createdAt,
-                )
-            }
-        )
-        db.emotionDiaryDao().insertAll(
-            payload.diaries.map {
-                EmotionDiaryEntity(
-                    diaryDate = it.diaryDate,
-                    entryType = it.entryType,
-                    moodLabel = it.moodLabel,
-                    moodIntensity = it.moodIntensity,
-                    note = it.note,
-                    tagsJson = it.tagsJson,
-                    autoKey = it.autoKey,
-                    sourceSummaryIdsJson = it.sourceSummaryIdsJson,
-                    modelRawJson = it.modelRawJson,
-                    confidence = it.confidence,
-                    createdAt = it.createdAt,
-                    updatedAt = it.updatedAt,
-                    userEdited = it.userEdited,
-                )
-            }
-        )
-        db.reminderDao().insertAll(
-            payload.reminders.map {
-                ReminderEntity(
-                    title = it.title,
-                    repeatType = it.repeatType,
-                    weekdays = it.weekdays,
-                    times = it.times,
-                    onceDate = it.onceDate,
-                    notify = it.notify,
-                    ring = it.ring,
-                    enabled = it.enabled,
-                    lastFiredAt = null,
-                    createdAt = if (it.createdAt > 0) it.createdAt else now,
-                )
-            }
-        )
+            db.factDao().insertAll(
+                payload.facts.map {
+                    FactEntity(
+                        id = it.id,
+                        subject = it.subject,
+                        predicate = it.predicate,
+                        objectText = it.objectText,
+                        confidence = it.confidence,
+                        firstSeenAt = it.firstSeenAt,
+                        lastConfirmedAt = it.lastConfirmedAt,
+                        expiresAt = it.expiresAt,
+                        status = it.status,
+                        supersededBy = it.supersededBy,
+                        sourceMessageId = it.sourceMessageId,
+                        sourceSummaryId = it.sourceSummaryId,
+                        notes = it.notes,
+                    )
+                }
+            )
+            db.summaryDao().insertAll(
+                payload.summaries.map {
+                    SummaryEntity(
+                        id = it.id,
+                        windowId = it.windowId,
+                        windowStart = it.windowStart,
+                        windowEnd = it.windowEnd,
+                        summaryText = it.summaryText,
+                        emotionTone = it.emotionTone,
+                        relationDelta = it.relationDelta,
+                        keyEventsJson = it.keyEventsJson,
+                        sourceMessageCount = it.sourceMessageCount,
+                        model = it.model,
+                        tokenUsage = it.tokenUsage,
+                        createdAt = it.createdAt,
+                    )
+                }
+            )
+            db.memoryVectorDao().insertAll(
+                payload.vectors.map {
+                    MemoryVectorEntity(
+                        ownerType = it.ownerType,
+                        ownerId = it.ownerId,
+                        embedding = Base64.decode(it.embeddingBase64, Base64.NO_WRAP),
+                        dim = it.dim,
+                        model = it.model,
+                        createdAt = it.createdAt,
+                    )
+                }
+            )
+            db.emotionDiaryDao().insertAll(
+                payload.diaries.map {
+                    EmotionDiaryEntity(
+                        diaryDate = it.diaryDate,
+                        entryType = it.entryType,
+                        moodLabel = it.moodLabel,
+                        moodIntensity = it.moodIntensity,
+                        note = it.note,
+                        tagsJson = it.tagsJson,
+                        autoKey = it.autoKey,
+                        sourceSummaryIdsJson = it.sourceSummaryIdsJson,
+                        modelRawJson = it.modelRawJson,
+                        confidence = it.confidence,
+                        createdAt = it.createdAt,
+                        updatedAt = it.updatedAt,
+                        userEdited = it.userEdited,
+                    )
+                }
+            )
+            db.reminderDao().insertAll(
+                payload.reminders.map {
+                    ReminderEntity(
+                        title = it.title,
+                        repeatType = it.repeatType,
+                        weekdays = it.weekdays,
+                        times = it.times,
+                        onceDate = it.onceDate,
+                        notify = it.notify,
+                        ring = it.ring,
+                        enabled = it.enabled,
+                        lastFiredAt = null,
+                        createdAt = if (it.createdAt > 0) it.createdAt else now,
+                    )
+                }
+            )
+        }
 
         container.settings.setModel(payload.settings.model)
         container.settings.setDailyBudget(payload.settings.dailyBudgetCny)

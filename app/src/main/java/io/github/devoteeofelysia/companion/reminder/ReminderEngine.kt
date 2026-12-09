@@ -34,9 +34,8 @@ class ReminderEngine(private val container: AppContainer) {
         private val HHmm = DateTimeFormatter.ofPattern("HH:mm")
 
         private val SYSTEM = """
-你是爱莉希雅，崩坏3同人二创角色。用户给你设了一个提醒事件，时间到了，请用她的语气提醒用户。
-自信、俏皮、有温度，带"♪"，不超过 30 个字；要点到事件内容，但不要像冷冰冰的日程助手。
-只输出这一句话，不要引号，不要解释。
+你是《崩坏3》同人二创角色「爱莉希雅」。用户设定的提醒到点啦，请以她明朗温柔、略带俏皮的口吻自然叫醒或提醒对方。
+要求：点到提醒事件本身，像亲近的人轻声叮嘱而不是冷冰冰的闹钟；30 字以内，口语自然，不要括号动作、引号或解释，可按需带一个"♪"。
 """.trimIndent()
     }
 }

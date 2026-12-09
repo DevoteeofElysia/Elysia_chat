@@ -1,26 +1,31 @@
 package io.github.devoteeofelysia.companion.ui.diary
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,11 +35,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.data.db.EmotionDiaryEntity
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaBackdrop
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaGlassCard
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaGradientPillButton
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaIconChip
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaIcons
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaPillBadge
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaTopBar
+import io.github.devoteeofelysia.companion.ui.theme.LocalElysiaPalette
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -47,6 +63,7 @@ fun DiaryScreen(onBack: () -> Unit) {
     val app = context.applicationContext as CompanionApp
     val dao = app.container.db.emotionDiaryDao()
     val scope = rememberCoroutineScope()
+    val palette = LocalElysiaPalette.current
 
     val entries by remember { dao.observeAll() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -62,59 +79,92 @@ fun DiaryScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("情绪日记") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-                actions = {
-                    TextButton(onClick = { creating = true }) { Text("写一篇") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.primary,
-                    actionIconContentColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-        },
-    ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("搜索日记…") },
-                singleLine = true,
-            )
-
-            if (filtered.isEmpty()) {
-                Text(
-                    text = if (query.isBlank()) {
-                        "还没有日记。每天有窗口摘要后会自动生成一条；也可以点右上角自己写。"
-                    } else {
-                        "没搜到。"
+    ElysiaBackdrop {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                ElysiaTopBar(
+                    title = "花笺日记",
+                    subtitle = "每日 22:30 悄悄整理",
+                    leading = {
+                        ElysiaIconChip(onClick = onBack) { tint ->
+                            ElysiaIcons.Back(tint)
+                        }
                     },
-                    modifier = Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    trailing = {
+                        ElysiaGradientPillButton(
+                            text = "写一篇",
+                            onClick = { creating = true },
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 6.dp,
+                        )
+                    },
                 )
-            } else {
-                LazyColumn(
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 16.dp, end = 16.dp, bottom = 24.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            },
+        ) { inner ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = palette.capsuleBg,
+                    border = BorderStroke(1.dp, palette.capsuleBorder),
                 ) {
-                    items(filtered, key = { it.id }) { entry ->
-                        DiaryCard(entry = entry, onClick = { editing = entry })
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ElysiaIcons.Search(tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f)) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "搜索心情标签或花笺内容…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                )
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        ElysiaGlassCard {
+                            Text(
+                                text = if (query.isBlank()) {
+                                    "还没有日记。每天有窗口摘要后会自动生成一条；也可以点右上角「写一篇」亲自记录。"
+                                } else {
+                                    "没搜到匹配的日记。"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(filtered, key = { it.id }) { entry ->
+                            DiaryCard(entry = entry, onClick = { editing = entry })
+                        }
                     }
                 }
             }
@@ -169,45 +219,53 @@ fun DiaryScreen(onBack: () -> Unit) {
 
 @Composable
 private fun DiaryCard(entry: EmotionDiaryEntity, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val palette = LocalElysiaPalette.current
+    val isAuto = entry.entryType == "auto"
+
+    ElysiaGlassCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = entry.diaryDate,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.subtitleColor,
+                )
+                ElysiaPillBadge(
+                    text = if (isAuto) "爱莉记录" else "亲手写下",
+                    containerColor = if (isAuto) palette.pillPinkBg else palette.pillTealBg,
+                    contentColor = if (isAuto) palette.pillPinkFg else palette.pillTealFg,
+                )
+            }
             Text(
-                text = entry.diaryDate,
+                text = "✦".repeat(entry.moodIntensity.coerceIn(0, 5)) +
+                    "✧".repeat((5 - entry.moodIntensity).coerceIn(0, 5)),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary,
-            )
-            Text(
-                text = if (entry.entryType == "auto") "  自动" else "  手动",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
-            Text(
-                text = "  " + "●".repeat(entry.moodIntensity) + "○".repeat(5 - entry.moodIntensity),
-                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        Spacer(Modifier.height(8.dp))
         Text(
             text = entry.moodLabel,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
         if (entry.note.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = entry.note,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(top = 10.dp),
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
-        )
     }
 }
 
@@ -224,7 +282,7 @@ private fun EditDiaryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (entry == null) "写一篇日记" else "编辑日记") },
+        title = { Text(if (entry == null) "写一篇花笺日记" else "编辑日记") },
         text = {
             Column {
                 OutlinedTextField(
@@ -241,7 +299,7 @@ private fun EditDiaryDialog(
                     Text("强度", style = MaterialTheme.typography.labelMedium)
                     (1..5).forEach { i ->
                         Text(
-                            text = if (i <= intensity) "●" else "○",
+                            text = if (i <= intensity) "✦" else "✧",
                             modifier = Modifier
                                 .padding(horizontal = 6.dp)
                                 .clickable { intensity = i },

@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.devoteeofelysia.companion.BuildConfig
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.ui.chat.ChatScreen
 import io.github.devoteeofelysia.companion.ui.cost.CostScreen
@@ -95,7 +96,7 @@ fun AppRoot() {
                 screen == Screens.SETTINGS -> SettingsScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.ABOUT -> PlaceholderScreen(
                     title = "关于",
-                    body = "爱莉希雅 · 陪伴 v1.0.0\n\n" +
+                    body = "爱莉希雅 · 陪伴 v${BuildConfig.VERSION_NAME}\n\n" +
                         "非官方同人作品，与米哈游无任何关联。角色与相关美术素材版权归米哈游所有，" +
                         "仅个人非商业使用。\n\n开源协议：MIT",
                     onBack = { screen = Screens.CHAT },

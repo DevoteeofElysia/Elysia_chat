@@ -140,8 +140,8 @@ class NotificationRunner(
         }
 
         private val COPY_SYSTEM = """
-你是爱莉希雅，崩坏3同人二创角色。请用她的语气写一句问候：自信、俏皮、有温度，带"♪"，不超过 30 个字。
-只输出这一句话，不要引号，不要解释，不要 Markdown。
+你是《崩坏3》同人二创角色「爱莉希雅」。请以她明朗自信、温柔俏皮的语气写一句简短问候，像手机上忽然发来的一条贴心消息。
+要求：30 字以内，纯文本口语，不要括号动作、引号、Markdown 或解释，可按需带一个"♪"。
 """.trimIndent()
 
         private val MORNING_TEMPLATES = listOf(

@@ -9,6 +9,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,34 +18,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -51,7 +47,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -71,16 +71,24 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.R
-import io.github.devoteeofelysia.companion.data.chat.StickerCodec
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.ui.theme.CrystalBlue
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaAvatar
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaBackdrop
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaIconChip
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaIcons
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaTopBar
+import io.github.devoteeofelysia.companion.ui.theme.IrisPurple
+import io.github.devoteeofelysia.companion.ui.theme.LocalElysiaPalette
+import io.github.devoteeofelysia.companion.ui.theme.PinkPrimary
+import io.github.devoteeofelysia.companion.ui.theme.PinkSoft
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,6 +116,9 @@ fun ChatScreen(
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_REF)
     val voicePrompt by remember { app.container.settings.voicePrompt }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_PROMPT)
+    val voiceAuxRefsRaw by remember { app.container.settings.voiceAuxRefs }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_AUX_REFS)
+    val voiceAuxRefs = remember(voiceAuxRefsRaw) { SettingsStore.parseAuxRefs(voiceAuxRefsRaw) }
 
     var pendingVoiceId by remember { mutableStateOf(0L) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
@@ -115,7 +126,7 @@ fun ChatScreen(
         val chunk = text.trim()
         if (chunk.isNotEmpty()) {
             if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-                voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt) { error ->
+                voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt, voiceAuxRefs) { error ->
                     mainHandler.post {
                         viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
                     }
@@ -144,11 +155,13 @@ fun ChatScreen(
         if (!ttsEnabled || message.role != "assistant") return@LaunchedEffect
 
         if (spokenMessageId == null) {
-            // 刚打开 App，不朗读历史消息
             spokenMessageId = message.id
-            ttsStreamId = message.id
-            pendingVoiceId = 0L
-            return@LaunchedEffect
+            // 仅当进入页面时已存在历史完成消息才跳过朗读；若是首条正在流式生成的新回复则照常朗读
+            if (message.status != "streaming") {
+                ttsStreamId = message.id
+                pendingVoiceId = 0L
+                return@LaunchedEffect
+            }
         }
 
         if (message.id != ttsStreamId) {
@@ -167,7 +180,7 @@ fun ChatScreen(
 
         if (voiceMode == SettingsStore.VOICE_ELYSIA) {
             for (index in ttsSegmentCount until sentences.size) {
-                voiceClient.addSegment(message.id, sentences[index], voiceUrl, voiceRef, voicePrompt)
+                voiceClient.addSegment(message.id, sentences[index], voiceUrl, voiceRef, voicePrompt, voiceAuxRefs)
             }
             if (sentences.size > ttsSegmentCount) ttsSegmentCount = sentences.size
 
@@ -197,99 +210,155 @@ fun ChatScreen(
         }
     }
 
-
-
     LaunchedEffect(state.hasKey) {
         if (!state.hasKey) showKeyDialog = true
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = "爱莉希雅 · 陪伴",
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onOpenDrawer) {
-                        Text(text = "☰", style = MaterialTheme.typography.titleLarge)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-        },
-        bottomBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-            ) {
-                ChatInputBar(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-        },
-    ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-        ) {
-            state.error?.let { message ->
-                ErrorBanner(message = message, onDismiss = viewModel::dismissError)
-            }
-            pendingGreeting?.let { greeting ->
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "爱莉希雅给你留了句话：$greeting",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        TextButton(onClick = {
-                            scope.launch { app.container.settings.setPendingGreeting(null) }
-                        }) { Text("知道了") }
-                    }
-                }
-            }
-            if (state.messages.isEmpty()) {
-                EmptyChatState(modifier = Modifier.fillMaxSize())
-            } else {
-                MessageList(
-                    state = state,
-                    listState = listState,
-                    onCopy = { clipboard.setText(AnnotatedString(it)) },
-                    onSpeak = { text, id -> speak(text, id) },
-                    hiddenId = pendingVoiceId,
-                    onDelete = { bubble, forget ->
-                        if (forget) {
-                            forgetTarget = bubble
-                        } else {
-                            viewModel.deleteSegment(
-                                bubble.messageId,
-                                bubble.partIndex,
-                                bubble.segmentIndex,
-                                false,
-                            )
+    val palette = LocalElysiaPalette.current
+    val topSubtitle = when {
+        state.streaming && voiceMode == SettingsStore.VOICE_ELYSIA && ttsEnabled -> "正在编织回复与语音♪"
+        state.streaming -> "爱莉正在思考回复…♪"
+        palette.isDark && ttsEnabled -> "星海下的真我 · 语音已开启♪"
+        palette.isDark -> "星海下的真我 · 在线陪伴♪"
+        ttsEnabled && voiceMode == SettingsStore.VOICE_ELYSIA -> "粉色妖精小姐 · 爱莉音色已开启♪"
+        ttsEnabled -> "粉色妖精小姐 · 语音朗读中♪"
+        else -> "粉色妖精小姐 · 在线陪伴♪"
+    }
+
+    ElysiaBackdrop {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                ElysiaTopBar(
+                    title = "爱莉希雅 ♪",
+                    leading = {
+                        ElysiaIconChip(onClick = onOpenDrawer) { tint ->
+                            ElysiaIcons.Menu(tint = tint)
                         }
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    centerContent = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            ElysiaAvatar(size = 36.dp, showOnlineDot = true)
+                            Column {
+                                Text(
+                                    text = "爱莉希雅 ♪",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = topSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.subtitleColor,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    },
+                    trailing = {
+                        ElysiaIconChip(
+                            highlighted = ttsEnabled,
+                            onClick = {
+                                val next = !ttsEnabled
+                                scope.launch { app.container.settings.setTtsEnabled(next) }
+                                if (!next) {
+                                    tts.stop()
+                                    voiceClient.stop()
+                                    pendingVoiceId = 0L
+                                }
+                            },
+                        ) { tint ->
+                            ElysiaIcons.Speaker(enabled = ttsEnabled, tint = tint)
+                        }
+                    },
                 )
+            },
+            bottomBar = {
+                // 严守：输入栏外层使用 navigationBars.union(ime)，防止软键盘弹出白屏
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                ) {
+                    ChatInputBar(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+            },
+        ) { inner ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            ) {
+                state.error?.let { message ->
+                    ErrorBanner(message = message, onDismiss = viewModel::dismissError)
+                }
+                pendingGreeting?.let { greeting ->
+                    Surface(
+                        color = palette.cardBg,
+                        border = BorderStroke(1.dp, palette.cardBorder),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "爱莉希雅给你留了句话：$greeting",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            TextButton(onClick = {
+                                scope.launch { app.container.settings.setPendingGreeting(null) }
+                            }) { Text("知道了") }
+                        }
+                    }
+                }
+                if (state.messages.isEmpty()) {
+                    EmptyChatState(
+                        onQuickPrompt = { prompt ->
+                            viewModel.onInputChange(prompt)
+                            if (state.hasKey) {
+                                viewModel.send()
+                            } else {
+                                showKeyDialog = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    MessageList(
+                        state = state,
+                        listState = listState,
+                        voiceWaiting = ttsEnabled && voiceMode == SettingsStore.VOICE_ELYSIA,
+                        onCopy = { clipboard.setText(AnnotatedString(it)) },
+                        onSpeak = { text, id -> speak(text, id) },
+                        hiddenId = pendingVoiceId,
+                        onDelete = { bubble, forget ->
+                            if (forget) {
+                                forgetTarget = bubble
+                            } else {
+                                viewModel.deleteSegment(
+                                    bubble.messageId,
+                                    bubble.partIndex,
+                                    bubble.segmentIndex,
+                                    false,
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
@@ -301,7 +370,7 @@ fun ChatScreen(
             text = {
                 Text(
                     "会删掉这个气泡，并清除由这条消息抽取出的事实。\n" +
-                        "窗口摘要没法精确撤回——要她彻底忘掉某件事，去「记忆」页把对应摘要也删掉。"
+                        "窗口摘要没法精确撤回——要她彻底忘掉某件事，去「记忆晶簇」页把对应摘要也删掉。"
                 )
             },
             confirmButton = {
@@ -357,45 +426,102 @@ private fun ChatInputBar(
     state: ChatUiState,
     viewModel: ChatViewModel,
 ) {
+    val palette = LocalElysiaPalette.current
     val last = state.messages.lastOrNull()
     val canRetry = !state.streaming && last?.role == "assistant" &&
         (last.status == "error" || last.status == "interrupted")
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        Column(
+        if (canRetry) {
+            TextButton(
+                onClick = viewModel::retry,
+                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+            ) {
+                Text("重试上一条♪")
+            }
+        }
+
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    ambientColor = PinkPrimary.copy(alpha = 0.22f),
+                    spotColor = IrisPurple.copy(alpha = 0.20f),
+                ),
+            shape = RoundedCornerShape(26.dp),
+            color = palette.capsuleBg,
+            border = BorderStroke(1.2.dp, palette.capsuleBorder),
         ) {
-            if (canRetry) {
-                TextButton(onClick = viewModel::retry) {
-                    Text("重试上一条")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (state.input.isEmpty()) {
+                        Text(
+                            text = "和粉色妖精小姐说点什么…♪",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        )
+                    }
+                    BasicTextField(
+                        value = state.input,
+                        onValueChange = viewModel::onInputChange,
+                        enabled = !state.streaming,
+                        maxLines = 4,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-            }
-            Row(verticalAlignment = Alignment.Bottom) {
-                OutlinedTextField(
-                    value = state.input,
-                    onValueChange = viewModel::onInputChange,
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("和爱莉希雅说点什么…") },
-                    maxLines = 4,
-                    shape = RoundedCornerShape(22.dp),
-                    enabled = !state.streaming,
-                )
+
                 Spacer(Modifier.width(8.dp))
+
                 if (state.streaming) {
-                    FilledTonalButton(onClick = viewModel::stop) {
-                        Text("停止")
+                    FilledTonalButton(
+                        onClick = viewModel::stop,
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.height(38.dp),
+                    ) {
+                        Text("停止", style = MaterialTheme.typography.labelLarge)
                     }
                 } else {
-                    Button(
-                        onClick = viewModel::send,
-                        enabled = state.input.isNotBlank() && state.hasKey,
+                    val canSend = state.input.isNotBlank() && state.hasKey
+                    val orbBrush = if (canSend) {
+                        Brush.linearGradient(listOf(PinkPrimary, IrisPurple))
+                    } else {
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
+                            )
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(orbBrush)
+                            .clickable(enabled = canSend, onClick = viewModel::send),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text("发送")
+                        ElysiaIcons.Sparkle(tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -403,13 +529,11 @@ private fun ChatInputBar(
     }
 }
 
-private fun formatCost(value: Double): String =
-    if (value < 0.01) "¥%.4f".format(value) else "¥%.2f".format(value)
-
 @Composable
 private fun MessageList(
     state: ChatUiState,
     listState: LazyListState,
+    voiceWaiting: Boolean,
     onCopy: (String) -> Unit,
     onSpeak: (String, Long) -> Unit,
     hiddenId: Long,
@@ -444,11 +568,17 @@ private fun MessageList(
     LazyColumn(
         state = listState,
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(count = bubbles.size, key = { bubbles[it].key }) { index ->
-            BubbleRow(bubbles[index], onCopy = onCopy, onSpeak = onSpeak, onDelete = onDelete)
+            BubbleRow(
+                bubble = bubbles[index],
+                voiceWaiting = voiceWaiting,
+                onCopy = onCopy,
+                onSpeak = onSpeak,
+                onDelete = onDelete,
+            )
         }
     }
 }
@@ -457,6 +587,7 @@ private fun MessageList(
 @Composable
 private fun BubbleRow(
     bubble: Bubble,
+    voiceWaiting: Boolean,
     onCopy: (String) -> Unit,
     onSpeak: (String, Long) -> Unit,
     onDelete: (Bubble, Boolean) -> Unit,
@@ -470,7 +601,7 @@ private fun BubbleRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                MessageBubble(bubble, onLongClick = longPress)
+                UserMessageBubble(bubble = bubble, onLongClick = longPress)
             }
         } else {
             Row(
@@ -478,14 +609,7 @@ private fun BubbleRow(
                 horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.Top,
             ) {
-                Image(
-                    painter = painterResource(R.drawable.avatar),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape),
-                    contentScale = ContentScale.Crop,
-                )
+                ElysiaAvatar(size = 34.dp, ringWidth = 1.8.dp)
                 Spacer(Modifier.width(8.dp))
 
                 if (bubble.sticker != null) {
@@ -493,12 +617,16 @@ private fun BubbleRow(
                         painter = painterResource(bubble.sticker),
                         contentDescription = "表情",
                         modifier = Modifier
-                            .height(128.dp)
+                            .height(124.dp)
                             .combinedClickable(onClick = {}, onLongClick = longPress),
                         contentScale = ContentScale.Fit,
                     )
                 } else {
-                    MessageBubble(bubble, onLongClick = longPress)
+                    ElysiaMessageBubble(
+                        bubble = bubble,
+                        voiceWaiting = voiceWaiting,
+                        onLongClick = longPress,
+                    )
                 }
             }
         }
@@ -543,64 +671,118 @@ private fun BubbleRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(bubble: Bubble, onLongClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
-        shape = RoundedCornerShape(18.dp),
-        color = if (bubble.isUser) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = if (bubble.isUser) {
-            null
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
-        },
-        tonalElevation = if (bubble.isUser) 0.dp else 1.dp,
+private fun UserMessageBubble(bubble: Bubble, onLongClick: () -> Unit) {
+    val palette = LocalElysiaPalette.current
+    val shape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = 18.dp,
+        bottomEnd = 6.dp,
+    )
+    Box(
+        modifier = Modifier
+            .widthIn(max = 290.dp)
+            .clip(shape)
+            .background(Brush.linearGradient(palette.userBubbleGradient))
+            .combinedClickable(onClick = {}, onLongClick = onLongClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 300.dp)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            Text(
-                text = bubble.text.orEmpty(),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (bubble.isUser) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-            )
+        Text(
+            text = bubble.text.orEmpty(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ElysiaMessageBubble(
+    bubble: Bubble,
+    voiceWaiting: Boolean,
+    onLongClick: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    val shape = RoundedCornerShape(
+        topStart = 6.dp,
+        topEnd = 18.dp,
+        bottomStart = 18.dp,
+        bottomEnd = 18.dp,
+    )
+    Surface(
+        modifier = Modifier
+            .widthIn(max = 292.dp)
+            .combinedClickable(onClick = {}, onLongClick = onLongClick),
+        shape = shape,
+        color = palette.elysiaBubbleBg,
+        border = BorderStroke(1.2.dp, Brush.linearGradient(palette.elysiaBubbleBorder)),
+        tonalElevation = 0.dp,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            val contentText = bubble.text.orEmpty()
+            if (contentText.isNotEmpty()) {
+                Text(
+                    text = contentText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
             if (bubble.streaming) {
-                TypingDots()
+                CrystalTypingIndicator(
+                    hint = if (contentText.isEmpty() && voiceWaiting) {
+                        "爱莉正在编织回复与语音…"
+                    } else if (contentText.isEmpty()) {
+                        "爱莉正在轻声回应…"
+                    } else {
+                        null
+                    },
+                    topPadding = if (contentText.isEmpty()) 0.dp else 6.dp,
+                )
             }
         }
     }
 }
 
-/** 流式输出时的三个小圆点，替代会闪黑块的方块光标。 */
+/** 三枚旋转水晶菱形呼吸灯，替代单调小圆点。 */
 @Composable
-private fun TypingDots() {
-    val transition = rememberInfiniteTransition(label = "typing")
+private fun CrystalTypingIndicator(
+    hint: String?,
+    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+) {
+    val transition = rememberInfiniteTransition(label = "crystalTyping")
     val alpha by transition.animateFloat(
-        initialValue = 0.2f,
+        initialValue = 0.25f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 450), RepeatMode.Reverse),
-        label = "dotAlpha",
+        animationSpec = infiniteRepeatable(tween(durationMillis = 520), RepeatMode.Reverse),
+        label = "crystalAlpha",
+    )
+    val palette = LocalElysiaPalette.current
+    val colors = listOf(
+        if (palette.isDark) PinkSoft else PinkPrimary,
+        IrisPurple,
+        CrystalBlue,
     )
     Row(
-        modifier = Modifier.padding(top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(top = topPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        repeat(3) { index ->
-            val a = (alpha * (1f - index * 0.22f)).coerceIn(0.15f, 1f)
+        colors.forEachIndexed { index, color ->
+            val a = (alpha * (1f - index * 0.18f)).coerceIn(0.2f, 1f)
             Box(
                 modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = a))
+                    .size(7.dp)
+                    .rotate(45f)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(color.copy(alpha = a))
+            )
+        }
+        if (!hint.isNullOrBlank()) {
+            Spacer(Modifier.width(2.dp))
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.subtitleColor,
             )
         }
     }
@@ -628,38 +810,106 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun EmptyChatState(modifier: Modifier = Modifier) {
+private fun EmptyChatState(
+    onQuickPrompt: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalElysiaPalette.current
+    val prompts = listOf(
+        "今天有点累，爱莉抱抱我" to PinkPrimary,
+        "猜猜我刚才在忙什么？" to IrisPurple,
+        "跟我讲讲乐土今天的故事吧♪" to Color(0xFF5BB3B0),
+    )
+
     Column(
-        modifier = modifier,
+        modifier = modifier.padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            modifier = Modifier
-                .size(112.dp)
-                .clip(CircleShape)
+            modifier = Modifier.size(136.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Image(
-                painter = painterResource(R.drawable.avatar),
-                contentDescription = "爱莉希雅",
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(CircleShape),
-                contentScale = ContentScale.Crop,
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                PinkPrimary.copy(alpha = 0.28f),
+                                IrisPurple.copy(alpha = 0.14f),
+                                Color.Transparent,
+                            )
+                        )
+                    )
+            )
+            ElysiaAvatar(size = 108.dp, ringWidth = 3.dp)
+            ElysiaIcons.Sparkle(
+                tint = PinkPrimary,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 12.dp)
+                    .size(18.dp),
+            )
+            ElysiaIcons.Sparkle(
+                tint = CrystalBlue,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(bottom = 12.dp, start = 10.dp)
+                    .size(14.dp),
             )
         }
-        Spacer(Modifier.height(26.dp))
+
+        Spacer(Modifier.height(16.dp))
         Text(
-            text = "哎呀，你来啦♪",
+            text = "哎呀，你终于来啦♪",
             style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = "今天想聊点什么呢？",
+            text = "如你所见，我一直在这片花海里等你。\n今天想和爱莉希雅聊些什么有趣的小事呢？",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(22.dp))
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            prompts.forEach { (text, accent) ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onQuickPrompt(text) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.cardBg,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "「$text」",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "→",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = accent,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

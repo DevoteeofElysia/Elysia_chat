@@ -25,8 +25,24 @@ class SettingsStore(private val context: Context) {
     val ttsEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_TTS] ?: false }
     val voiceMode: Flow<String> = context.dataStore.data.map { it[KEY_VOICE_MODE] ?: VOICE_SYSTEM }
     val voiceUrl: Flow<String> = context.dataStore.data.map { it[KEY_VOICE_URL] ?: DEFAULT_VOICE_URL }
-    val voiceRef: Flow<String> = context.dataStore.data.map { it[KEY_VOICE_REF] ?: DEFAULT_VOICE_REF }
-    val voicePrompt: Flow<String> = context.dataStore.data.map { it[KEY_VOICE_PROMPT] ?: DEFAULT_VOICE_PROMPT }
+
+    // 若仍保存着旧版录屏 ref_seg.wav 默认值，自动平滑迁移到 02A 纯净多参考方案
+    val voiceRef: Flow<String> = context.dataStore.data.map { prefs ->
+        val saved = prefs[KEY_VOICE_REF]
+        if (saved.isNullOrBlank() || saved == LEGACY_VOICE_REF) DEFAULT_VOICE_REF else saved
+    }
+    val voicePrompt: Flow<String> = context.dataStore.data.map { prefs ->
+        val saved = prefs[KEY_VOICE_PROMPT]
+        val savedRef = prefs[KEY_VOICE_REF]
+        if (saved.isNullOrBlank() || (saved == LEGACY_VOICE_PROMPT && (savedRef.isNullOrBlank() || savedRef == LEGACY_VOICE_REF))) {
+            DEFAULT_VOICE_PROMPT
+        } else {
+            saved
+        }
+    }
+    val voiceAuxRefs: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_VOICE_AUX_REFS] ?: DEFAULT_VOICE_AUX_REFS
+    }
 
     suspend fun setModel(value: String) {
         context.dataStore.edit { it[KEY_MODEL] = value }
@@ -77,6 +93,18 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_VOICE_PROMPT] = value }
     }
 
+    suspend fun setVoiceAuxRefs(value: String) {
+        context.dataStore.edit { it[KEY_VOICE_AUX_REFS] = value }
+    }
+
+    suspend fun resetVoiceDefaultsTo02A() {
+        context.dataStore.edit {
+            it[KEY_VOICE_REF] = DEFAULT_VOICE_REF
+            it[KEY_VOICE_PROMPT] = DEFAULT_VOICE_PROMPT
+            it[KEY_VOICE_AUX_REFS] = DEFAULT_VOICE_AUX_REFS
+        }
+    }
+
     suspend fun stickerCount(date: String): Int {
         val prefs = context.dataStore.data.first()
         return if (prefs[KEY_STICKER_DATE] == date) prefs[KEY_STICKER_COUNT] ?: 0 else 0
@@ -99,8 +127,19 @@ class SettingsStore(private val context: Context) {
         const val VOICE_SYSTEM = "system"
         const val VOICE_ELYSIA = "elysia"
         const val DEFAULT_VOICE_URL = "http://127.0.0.1:9880"
-        const val DEFAULT_VOICE_REF = "E:\\GPT-SoVITS\\ref\\ref_seg.wav"
-        const val DEFAULT_VOICE_PROMPT = "暂且就叫她乐土答案室吧，是不是很简单易懂的名字？"
+
+        const val LEGACY_VOICE_REF = "E:\\GPT-SoVITS\\ref\\ref_seg.wav"
+        const val LEGACY_VOICE_PROMPT = "暂且就叫她乐土答案室吧，是不是很简单易懂的名字？"
+
+        const val DEFAULT_VOICE_REF = "E:\\GPT-SoVITS\\ref\\elysia_02a\\main_official_debreathed.wav"
+        const val DEFAULT_VOICE_PROMPT = "我还有好多好多话想对你说，就这样一直继续下去，好吗？"
+        const val DEFAULT_VOICE_AUX_REFS =
+            "E:\\GPT-SoVITS\\ref\\elysia_02a\\aux_01_debreathed.wav|E:\\GPT-SoVITS\\ref\\elysia_02a\\aux_02_debreathed.wav"
+
+        fun parseAuxRefs(raw: String): List<String> =
+            raw.split('|', '\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
 
         private val KEY_MODEL = stringPreferencesKey("model")
         private val KEY_BUDGET = doublePreferencesKey("daily_budget_cny")
@@ -116,5 +155,6 @@ class SettingsStore(private val context: Context) {
         private val KEY_VOICE_URL = stringPreferencesKey("voice_url")
         private val KEY_VOICE_REF = stringPreferencesKey("voice_ref")
         private val KEY_VOICE_PROMPT = stringPreferencesKey("voice_prompt")
+        private val KEY_VOICE_AUX_REFS = stringPreferencesKey("voice_aux_refs")
     }
 }

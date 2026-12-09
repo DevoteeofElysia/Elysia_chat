@@ -105,7 +105,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val text = state.input.trim()
         if (text.isEmpty() || state.streaming) return
         if (!state.hasKey) {
-            _ui.update { it.copy(error = "先在右上角填一下 API Key 吧♪") }
+            _ui.update { it.copy(error = "先去左上角菜单 → API 密钥填一下 Key 吧♪") }
             return
         }
         if (state.todayCost >= state.dailyBudget) {
@@ -168,7 +168,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     add(ChatMessageDto("system", systemPrompt))
                     history.forEach { add(ChatMessageDto(it.role, it.content)) }
                 }
-                container.client.streamChat(model = model, messages = messages, maxTokens = 400).collect { event ->
+                container.client.streamChat(model = model, messages = messages, maxTokens = 800).collect { event ->
                     when (event) {
                         is StreamEvent.Delta -> {
                             buffer.append(event.text)
@@ -241,7 +241,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun friendlyError(t: Throwable): String = when (t) {
         is ApiFailure -> when (t.code) {
-            401 -> "API Key 不对，去右上角换一个"
+            401 -> "API Key 不对，去左上角菜单 → API 密钥换一个"
             402 -> "DeepSeek 账户余额不足了"
             429 -> "请求太频繁，过一会儿再试"
             in 500..599 -> "DeepSeek 服务端开小差了，稍后重试"

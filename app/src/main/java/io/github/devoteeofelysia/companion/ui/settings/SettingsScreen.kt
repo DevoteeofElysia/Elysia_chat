@@ -1,14 +1,15 @@
 package io.github.devoteeofelysia.companion.ui.settings
 
-import android.app.NotificationManager
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,23 +17,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,7 +42,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +56,16 @@ import io.github.devoteeofelysia.companion.data.settings.SettingsStore
 import io.github.devoteeofelysia.companion.notify.CompanionNotifier
 import io.github.devoteeofelysia.companion.notify.NotificationRunner
 import io.github.devoteeofelysia.companion.reminder.ReminderScheduler
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaBackdrop
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaGlassCard
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaGradientPillButton
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaIconChip
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaIcons
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaPillBadge
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaTopBar
+import io.github.devoteeofelysia.companion.ui.theme.IrisPurple
+import io.github.devoteeofelysia.companion.ui.theme.LocalElysiaPalette
+import io.github.devoteeofelysia.companion.ui.theme.PinkPrimary
 import io.github.devoteeofelysia.companion.work.NotificationScheduler
 import kotlinx.coroutines.launch
 
@@ -64,6 +78,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val app = context.applicationContext as CompanionApp
     val settings = app.container.settings
     val scope = rememberCoroutineScope()
+    val palette = LocalElysiaPalette.current
 
     val enabled by remember { settings.notificationsEnabled }
         .collectAsStateWithLifecycle(initialValue = true)
@@ -81,6 +96,10 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_REF)
     val voicePrompt by remember { settings.voicePrompt }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_PROMPT)
+    val voiceAuxRefsRaw by remember { settings.voiceAuxRefs }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_AUX_REFS)
+    val voiceAuxRefs = remember(voiceAuxRefsRaw) { SettingsStore.parseAuxRefs(voiceAuxRefsRaw) }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var voiceTest by remember { mutableStateOf<String?>(null) }
     val hasPermission = CompanionNotifier.hasPermission(context)
 
@@ -110,293 +129,360 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("设置") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-        },
-    ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-        ) {
-            SectionTitle("主动通知")
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("早晚问候与召回", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "早安 07:30 · 晚安 22:30 · 每日最多 2 次",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = { value ->
-                        scope.launch { settings.setNotificationsEnabled(value) }
+    ElysiaBackdrop {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                ElysiaTopBar(
+                    title = "偏好设置",
+                    subtitle = "声音 · 问候 · 加密备份",
+                    leading = {
+                        ElysiaIconChip(onClick = onBack) { tint ->
+                            ElysiaIcons.Back(tint)
+                        }
                     },
                 )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+            },
+        ) { inner ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    "免打扰 ${formatHour(dndStart)} – ${formatHour(dndEnd)}，期间静默",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = { showDnd = true }) { Text("修改") }
-            }
-            Text(
-                "锁屏只显示\"${CompanionNotifier.title()}\"；你自己设的提醒不受免打扰影响。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            if (!hasPermission) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "通知权限未开启，系统会拦住所有问候。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(6.dp))
-                Button(onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // 1. 语音与爱莉音色卡片
+                ElysiaGlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ElysiaIcons.Wave(tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "语音与爱莉音色",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ElysiaPillBadge(
+                            text = if (ttsEnabled) "● 自动朗读开" else "自动朗读关",
+                            containerColor = if (ttsEnabled) palette.pillTealBg else palette.pillPurpleBg,
+                            contentColor = if (ttsEnabled) palette.pillTealFg else palette.pillPurpleFg,
                         )
                     }
-                }) { Text("去系统设置开启") }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = {
-                runCatching {
-                    context.startActivity(
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
-            }) {
-                Text("打开系统通知设置（允许横幅 / 锁屏显示）")
-            }
-            Text(
-                "提醒分两种模式：消息是微信式横幅 + 提示音；闹铃会全屏弹出并响约 30 秒后自动停。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
-            Text(
-                "vivo / iQOO 如果锁屏时收不到，去 设置 → 应用 → 爱莉希雅 → 权限 里允许「锁屏显示」。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
-
-            HorizontalDivider(Modifier.padding(vertical = 16.dp))
-
-            SectionTitle("语音")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("自动朗读", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "打开后她一边输出一边读，不用点。用系统 TTS，离线、不花 API 钱。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = ttsEnabled,
-                    onCheckedChange = { value ->
-                        scope.launch { settings.setTtsEnabled(value) }
-                        if (!value) {
-                            app.container.tts.stop()
-                            app.container.voiceClient.stop()
-                        }
-                    },
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-            Text("音色", style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = voiceMode == SettingsStore.VOICE_SYSTEM,
-                    onClick = { scope.launch { settings.setVoiceMode(SettingsStore.VOICE_SYSTEM) } },
-                    label = { Text("系统女声") },
-                )
-                FilterChip(
-                    selected = voiceMode == SettingsStore.VOICE_ELYSIA,
-                    onClick = { scope.launch { settings.setVoiceMode(SettingsStore.VOICE_ELYSIA) } },
-                    label = { Text("爱莉（局域网）") },
-                )
-            }
-            if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-                Text(
-                    "需要电脑上跑着 GPT-SoVITS 服务（E:\\GPT-SoVITS\\v2pp）。连不上时会自动退回系统女声。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
-                )
-                OutlinedTextField(
-                    value = voiceUrl,
-                    onValueChange = { scope.launch { settings.setVoiceUrl(it) } },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    label = { Text("服务地址") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = voiceRef,
-                    onValueChange = { scope.launch { settings.setVoiceRef(it) } },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    label = { Text("参考音路径（电脑上的）") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = voicePrompt,
-                    onValueChange = { scope.launch { settings.setVoicePrompt(it) } },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    label = { Text("参考音文本（要和录音内容一致）") },
-                    maxLines = 3,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        voiceTest = "测试中…"
-                        app.container.voiceClient.speak(
-                            "测试一下，听得见吗？",
-                            voiceUrl,
-                            voiceRef,
-                            voicePrompt,
-                        ) { error ->
-                            voiceTest = "连接失败：${error.message ?: error.javaClass.simpleName}"
-                        }
-                        scope.launch {
-                            kotlinx.coroutines.delay(1200)
-                            if (voiceTest == "测试中…") voiceTest = "已发送，能听到声音就说明通了"
-                        }
-                    }) { Text("试听一句") }
-                    voiceTest?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            it,
+                            text = "自动朗读回复（可在聊天页右上角随时开关）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = ttsEnabled,
+                            onCheckedChange = { value ->
+                                scope.launch { settings.setTtsEnabled(value) }
+                                if (!value) {
+                                    app.container.tts.stop()
+                                    app.container.voiceClient.stop()
+                                }
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VoiceOptionPill(
+                            label = "系统女声",
+                            selected = voiceMode == SettingsStore.VOICE_SYSTEM,
+                            onClick = { scope.launch { settings.setVoiceMode(SettingsStore.VOICE_SYSTEM) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                        VoiceOptionPill(
+                            label = "爱莉（局域网）",
+                            selected = voiceMode == SettingsStore.VOICE_ELYSIA,
+                            onClick = { scope.launch { settings.setVoiceMode(SettingsStore.VOICE_ELYSIA) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (voiceMode == SettingsStore.VOICE_ELYSIA) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "需要电脑运行 GPT-SoVITS 服务（E:\\GPT-SoVITS\\v2pp）并通过 adb reverse 连通；连不上时会提示错误，不会静默退回系统女声。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        OutlinedTextField(
+                            value = voiceUrl,
+                            onValueChange = { scope.launch { settings.setVoiceUrl(it) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            label = { Text("服务地址") },
+                            singleLine = true,
+                        )
+                        OutlinedTextField(
+                            value = voiceRef,
+                            onValueChange = { scope.launch { settings.setVoiceRef(it) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            label = { Text("参考音路径（电脑上的）") },
+                            singleLine = true,
+                        )
+                        OutlinedTextField(
+                            value = voicePrompt,
+                            onValueChange = { scope.launch { settings.setVoicePrompt(it) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            label = { Text("参考音文本（要和录音内容一致）") },
+                            maxLines = 3,
+                        )
+                        OutlinedTextField(
+                            value = voiceAuxRefsRaw,
+                            onValueChange = { scope.launch { settings.setVoiceAuxRefs(it) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            label = { Text("辅参考音路径（| 分隔，留空则单参考）") },
+                            maxLines = 3,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) {
+                            TextButton(onClick = {
+                                voiceTest = "测试中…"
+                                app.container.voiceClient.speak(
+                                    "测试一下，听得见爱莉的声音吗？",
+                                    voiceUrl,
+                                    voiceRef,
+                                    voicePrompt,
+                                    voiceAuxRefs,
+                                    onStart = {
+                                        mainHandler.post { voiceTest = "已接通，正在播放♪" }
+                                    },
+                                ) { error ->
+                                    mainHandler.post {
+                                        voiceTest = "连接失败：${error.message ?: error.javaClass.simpleName}"
+                                    }
+                                }
+                            }) { Text("试听一句") }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    settings.resetVoiceDefaultsTo02A()
+                                    voiceTest = "已恢复 02A 纯净推荐配置♪"
+                                }
+                            }) { Text("恢复 02A 推荐") }
+                        }
+                        voiceTest?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            }
 
-            if (BuildConfig.DEBUG) {
-                Spacer(Modifier.height(16.dp))
-                Text("调试", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                Row {
+                // 2. 主动通知卡片
+                ElysiaGlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "早晚问候与召回",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "早安 07:30 · 晚安 22:30 · 每日最多 2 次",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = enabled,
+                            onCheckedChange = { value ->
+                                scope.launch { settings.setNotificationsEnabled(value) }
+                            },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "免打扰 ${formatHour(dndStart)} – ${formatHour(dndEnd)}，期间静默",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { showDnd = true }) { Text("修改") }
+                    }
+                    Text(
+                        "锁屏只显示\"${CompanionNotifier.title()}\"；你自己设的提醒不受免打扰影响。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    if (!hasPermission) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "通知权限未开启，系统会拦住所有问候。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Button(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }) { Text("去系统设置开启") }
+                    }
+
                     TextButton(onClick = {
-                        NotificationScheduler.runNow(context, NotificationRunner.MORNING)
-                    }) { Text("发一条早安") }
-                    TextButton(onClick = {
-                        NotificationScheduler.runNow(context, NotificationRunner.RECONNECT)
-                    }) { Text("召回检查") }
-                    TextButton(onClick = {
-                        scope.launch { app.container.diaryEngine.generateAuto() }
-                    }) { Text("生成日记") }
-                    TextButton(onClick = {
-                        scope.launch { settings.setOnboardingDone(false) }
-                    }) { Text("重新看引导") }
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }) {
+                        Text("打开系统通知设置（允许横幅 / 锁屏显示）")
+                    }
+                    Text(
+                        "vivo / iQOO 如果锁屏时收不到，去 设置 → 应用 → 爱莉希雅 → 权限 里允许「锁屏显示」。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
                 }
-            }
 
-            HorizontalDivider(Modifier.padding(vertical = 16.dp))
+                // 3. 加密记忆备份卡片
+                ElysiaGlassCard {
+                    Text(
+                        "加密记忆备份",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "PBKDF2 + AES-256-GCM 加密打包（含事实 / 摘要 / 日记 / 提醒 / 设置，不含原始聊天与 API Key）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ElysiaGradientPillButton(
+                            text = "导出备份",
+                            enabled = !working,
+                            onClick = {
+                                backupMessage = null
+                                createDoc.launch("elysia-backup-${app.container.today()}.zip")
+                            },
+                            modifier = Modifier.weight(1f),
+                            verticalPadding = 9.dp,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                backupMessage = null
+                                openDoc.launch(arrayOf("*/*"))
+                            },
+                            enabled = !working,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(1f),
+                        ) { Text("恢复备份") }
+                    }
+                    if (working) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                        )
+                    }
+                    backupMessage?.let {
+                        Text(
+                            text = it,
+                            modifier = Modifier.padding(top = 10.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "原始消息保留 7 天自动清理；恢复前会自动存一份本地快照。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
 
-            SectionTitle("数据")
-            Text(
-                "原始消息保留 7 天，到期自动清理（启动时 + 每天定时清理）；清理不影响事实、摘要和日记。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "备份是加密文件（口令 + AES-GCM），含事实 / 摘要 / 向量 / 日记 / 提醒 / 设置，" +
-                    "不含原始聊天和 API Key。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row {
-                Button(
-                    onClick = {
-                        backupMessage = null
-                        createDoc.launch("elysia-backup-${app.container.today()}.zip")
-                    },
-                    enabled = !working,
-                ) { Text("导出备份") }
-                Spacer(Modifier.height(0.dp))
-                Text("  ")
-                OutlinedButton(
-                    onClick = {
-                        backupMessage = null
-                        openDoc.launch(arrayOf("*/*"))
-                    },
-                    enabled = !working,
-                ) { Text("恢复备份") }
-            }
-            if (working) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                )
-            }
-            backupMessage?.let {
-                Text(
-                    text = it,
-                    modifier = Modifier.padding(top = 10.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Text(
-                "备份文件是 .zip 后缀的加密包（不是普通压缩包，打不开是正常的），恢复时在「压缩包」分类里选它。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "恢复会覆盖当前记忆；覆盖前会自动在应用私有目录存一份快照。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
+                // 4. DEBUG 快捷卡片
+                if (BuildConfig.DEBUG) {
+                    ElysiaGlassCard {
+                        Text(
+                            "调试工具",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = {
+                                NotificationScheduler.runNow(context, NotificationRunner.MORNING)
+                            }) { Text("早安") }
+                            TextButton(onClick = {
+                                NotificationScheduler.runNow(context, NotificationRunner.RECONNECT)
+                            }) { Text("召回") }
+                            TextButton(onClick = {
+                                scope.launch { app.container.diaryEngine.generateAuto() }
+                            }) { Text("日记") }
+                            TextButton(onClick = {
+                                scope.launch { settings.setOnboardingDone(false) }
+                            }) { Text("重看引导") }
+                        }
+                    }
+                }
 
-            HorizontalDivider(Modifier.padding(vertical = 16.dp))
-
-            SectionTitle("关于")
-            Text(
-                "爱莉希雅 · 陪伴 v${BuildConfig.VERSION_NAME}\n非官方同人作品，角色版权归米哈游所有，仅个人非商业使用。\n开源协议 MIT。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(24.dp))
+                // 5. 关于卡片
+                ElysiaGlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "爱莉希雅 · 陪伴 v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        ElysiaPillBadge(
+                            text = "MIT · 同人自用",
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "无后端 · 数据仅留本机 · 角色版权归米哈游所有",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
         }
     }
 
@@ -450,10 +536,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                         working = true
                         val pw = password.toCharArray()
                         scope.launch {
-                            val result = if (export) {
-                                app.container.backupManager.export(uri, pw)
-                            } else {
-                                app.container.backupManager.restore(uri, pw)
+                            val result = try {
+                                if (export) {
+                                    app.container.backupManager.export(uri, pw)
+                                } else {
+                                    app.container.backupManager.restore(uri, pw)
+                                }
+                            } finally {
+                                java.util.Arrays.fill(pw, '\u0000')
                             }
                             working = false
                             backupMessage = result.fold(
@@ -461,9 +551,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     if (export) "已导出 $count 条记录♪" else "已恢复 $count 条记录♪"
                                 },
                                 onFailure = { t ->
-                                    if (!export) {
-                                        java.util.Arrays.fill(pw, '\u0000')
-                                    }
                                     "失败：${t.message ?: "未知错误"}"
                                 },
                             )
@@ -487,13 +574,33 @@ fun SettingsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(bottom = 8.dp),
-    )
+private fun VoiceOptionPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalElysiaPalette.current
+    val bgBrush = if (selected) {
+        Brush.linearGradient(listOf(PinkPrimary, IrisPurple))
+    } else {
+        Brush.linearGradient(listOf(palette.pillPinkBg, palette.pillPinkBg))
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgBrush)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
