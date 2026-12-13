@@ -43,6 +43,9 @@ class SettingsStore(private val context: Context) {
     val voiceAuxRefs: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_VOICE_AUX_REFS] ?: DEFAULT_VOICE_AUX_REFS
     }
+    val activeSessionId: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_ACTIVE_SESSION_ID]?.takeIf { it.isNotBlank() } ?: DEFAULT_SESSION_ID
+    }
 
     suspend fun setModel(value: String) {
         context.dataStore.edit { it[KEY_MODEL] = value }
@@ -97,6 +100,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_VOICE_AUX_REFS] = value }
     }
 
+    suspend fun setActiveSessionId(sessionId: String) {
+        context.dataStore.edit { it[KEY_ACTIVE_SESSION_ID] = sessionId }
+    }
+
     suspend fun resetVoiceDefaultsTo02A() {
         context.dataStore.edit {
             it[KEY_VOICE_REF] = DEFAULT_VOICE_REF
@@ -135,6 +142,7 @@ class SettingsStore(private val context: Context) {
         const val DEFAULT_VOICE_PROMPT = "我还有好多好多话想对你说，就这样一直继续下去，好吗？"
         const val DEFAULT_VOICE_AUX_REFS =
             "E:\\GPT-SoVITS\\ref\\elysia_02a\\aux_01_debreathed.wav|E:\\GPT-SoVITS\\ref\\elysia_02a\\aux_02_debreathed.wav"
+        const val DEFAULT_SESSION_ID = "default"
 
         fun parseAuxRefs(raw: String): List<String> =
             raw.split('|', '\n')
@@ -156,5 +164,6 @@ class SettingsStore(private val context: Context) {
         private val KEY_VOICE_REF = stringPreferencesKey("voice_ref")
         private val KEY_VOICE_PROMPT = stringPreferencesKey("voice_prompt")
         private val KEY_VOICE_AUX_REFS = stringPreferencesKey("voice_aux_refs")
+        private val KEY_ACTIVE_SESSION_ID = stringPreferencesKey("active_session_id")
     }
 }

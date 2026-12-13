@@ -135,7 +135,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             topBar = {
                 ElysiaTopBar(
                     title = "偏好设置",
-                    subtitle = "声音 · 问候 · 加密备份",
+                    subtitle = "桌宠 · 声音 · 问候 · 加密备份",
                     leading = {
                         ElysiaIconChip(onClick = onBack) { tint ->
                             ElysiaIcons.Back(tint)
@@ -152,6 +152,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // 0. 爱莉悬浮桌宠开关与全套参数
+                PetSettingsSection()
+
                 // 1. 语音与爱莉音色卡片
                 ElysiaGlassCard {
                     Row(

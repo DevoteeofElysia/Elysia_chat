@@ -11,6 +11,8 @@ import io.github.devoteeofelysia.companion.data.remote.DeepSeekClient
 import io.github.devoteeofelysia.companion.data.repo.ChatRepository
 import io.github.devoteeofelysia.companion.data.secure.KeyVault
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.pet.PetStore
+import io.github.devoteeofelysia.companion.study.StudyStore
 import io.github.devoteeofelysia.companion.speech.ElysiaVoiceClient
 import io.github.devoteeofelysia.companion.speech.TtsSpeaker
 import java.time.LocalDate
@@ -18,15 +20,18 @@ import kotlinx.coroutines.flow.first
 
 class AppContainer(context: Context) {
 
-    private val appContext = context.applicationContext
+    val context: Context = context.applicationContext
+    private val appContext = this.context
 
     val db: ElysiaDatabase by lazy { ElysiaDatabase.build(appContext) }
     val settings: SettingsStore by lazy { SettingsStore(appContext) }
+    val petStore: PetStore by lazy { PetStore(appContext) }
+    val studyStore: StudyStore by lazy { StudyStore(appContext) }
     val keyVault: KeyVault by lazy { KeyVault(appContext) }
     val client: DeepSeekClient by lazy { DeepSeekClient { keyVault.load() } }
     val windowManager: WindowManager by lazy { WindowManager(db.summaryWindowDao()) }
     val chatRepository: ChatRepository by lazy {
-        ChatRepository(db.chatDao(), db.usageDao(), db.factDao(), windowManager)
+        ChatRepository(db.sessionDao(), db.chatDao(), db.usageDao(), db.factDao(), windowManager)
     }
     val memoryInjector: MemoryInjector by lazy {
         MemoryInjector(db.factDao(), db.summaryDao())

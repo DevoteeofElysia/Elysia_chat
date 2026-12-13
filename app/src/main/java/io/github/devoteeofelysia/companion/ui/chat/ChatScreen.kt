@@ -1,5 +1,6 @@
 package io.github.devoteeofelysia.companion.ui.chat
 
+import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -32,14 +34,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +51,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,22 +77,30 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.R
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
+import io.github.devoteeofelysia.companion.data.db.ChatSessionEntity
+import io.github.devoteeofelysia.companion.data.repo.ChatRepository
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.speech.ElysiaVoiceClient
 import io.github.devoteeofelysia.companion.ui.theme.CrystalBlue
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaAvatar
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaBackdrop
+import io.github.devoteeofelysia.companion.ui.theme.ElysiaGradientPillButton
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaIconChip
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaIcons
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaTopBar
 import io.github.devoteeofelysia.companion.ui.theme.IrisPurple
 import io.github.devoteeofelysia.companion.ui.theme.LocalElysiaPalette
 import io.github.devoteeofelysia.companion.ui.theme.PinkPrimary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import io.github.devoteeofelysia.companion.ui.theme.PinkSoft
 import kotlinx.coroutines.launch
 
@@ -96,11 +109,20 @@ import kotlinx.coroutines.launch
 fun ChatScreen(
     onOpenDrawer: () -> Unit = {},
     listState: LazyListState,
+    initialDraft: String? = null,
+    onDraftConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as CompanionApp
     val viewModel: ChatViewModel = viewModel(factory = ChatViewModelFactory(app.container))
     val state by viewModel.ui.collectAsStateWithLifecycle()
+
+    LaunchedEffect(initialDraft) {
+        if (!initialDraft.isNullOrBlank()) {
+            viewModel.onInputChange(initialDraft)
+            onDraftConsumed()
+        }
+    }
 
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -120,16 +142,20 @@ fun ChatScreen(
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_AUX_REFS)
     val voiceAuxRefs = remember(voiceAuxRefsRaw) { SettingsStore.parseAuxRefs(voiceAuxRefsRaw) }
 
+    val voiceBusy by voiceClient.isBusy.collectAsStateWithLifecycle()
     var pendingVoiceId by remember { mutableStateOf(0L) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val speak: (String, Long) -> Unit = { text, _ ->
         val chunk = text.trim()
         if (chunk.isNotEmpty()) {
             if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-                voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt, voiceAuxRefs) { error ->
+                val accepted = voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt, voiceAuxRefs) { error ->
                     mainHandler.post {
                         viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
                     }
+                }
+                if (!accepted) {
+                    Toast.makeText(context, "爱莉还在念这一遍呢，听完再点吧♪", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 tts.speakChunk(chunk)
@@ -139,7 +165,10 @@ fun ChatScreen(
     val pendingGreeting by remember { app.container.settings.pendingGreeting }
         .collectAsStateWithLifecycle(initialValue = null)
     var showKeyDialog by remember { mutableStateOf(false) }
-    var forgetTarget by remember { mutableStateOf<Bubble?>(null) }
+    var selectCopyText by remember { mutableStateOf<String?>(null) }
+    var showSessionMenu by remember { mutableStateOf(false) }
+    var showSessionList by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf<String?>(null) }
 
@@ -148,6 +177,17 @@ fun ChatScreen(
     var ttsSegmentCount by remember { mutableStateOf(0) }
     var ttsEndedId by remember { mutableStateOf(0L) }
     val lastMessage = state.messages.lastOrNull()
+
+    // 切换或新开聊天窗口时重置朗读游标并停掉前一个窗口的语音，防止误读历史消息
+    LaunchedEffect(state.activeSessionId) {
+        tts.stop()
+        voiceClient.stop()
+        pendingVoiceId = 0L
+        spokenMessageId = null
+        ttsStreamId = 0L
+        ttsSegmentCount = 0
+        ttsEndedId = 0L
+    }
 
     // 边生成边合成；整条完成后把音频拼起来一次播，播之前文字不出现
     LaunchedEffect(lastMessage?.id, lastMessage?.content?.length, lastMessage?.status, ttsEnabled) {
@@ -180,25 +220,40 @@ fun ChatScreen(
 
         if (voiceMode == SettingsStore.VOICE_ELYSIA) {
             for (index in ttsSegmentCount until sentences.size) {
-                voiceClient.addSegment(message.id, sentences[index], voiceUrl, voiceRef, voicePrompt, voiceAuxRefs)
+                val (segText, pauseMs) = sentences[index]
+                voiceClient.addSegment(
+                    message.id,
+                    segText,
+                    voiceUrl,
+                    voiceRef,
+                    voicePrompt,
+                    voiceAuxRefs,
+                    pauseAfterMs = pauseMs,
+                )
             }
             if (sentences.size > ttsSegmentCount) ttsSegmentCount = sentences.size
 
             if (message.status == "done" && ttsEndedId != message.id) {
                 ttsEndedId = message.id
                 voiceClient.endSession(
-                    message.id,
+                    session = message.id,
                     onReady = { mainHandler.post { pendingVoiceId = 0L } },
-                ) { error ->
-                    mainHandler.post {
-                        pendingVoiceId = 0L
-                        viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
-                    }
-                }
+                    onError = { error ->
+                        mainHandler.post {
+                            pendingVoiceId = 0L
+                            viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
+                        }
+                    },
+                    fullTextForCache = message.content,
+                    baseUrl = voiceUrl,
+                    refPath = voiceRef,
+                    promptText = voicePrompt,
+                    auxRefPaths = voiceAuxRefs,
+                )
             }
         } else if (message.status == "done" && ttsEndedId != message.id) {
             ttsEndedId = message.id
-            sentences.forEach { tts.speakChunk(it) }
+            sentences.forEach { (segText, _) -> tts.speakChunk(segText) }
             pendingVoiceId = 0L
         }
     }
@@ -215,9 +270,16 @@ fun ChatScreen(
     }
 
     val palette = LocalElysiaPalette.current
+    val activeSessionTitle = state.sessions
+        .firstOrNull { it.id == state.activeSessionId }
+        ?.title
+        ?.takeIf { state.sessions.size > 1 }
     val topSubtitle = when {
         state.streaming && voiceMode == SettingsStore.VOICE_ELYSIA && ttsEnabled -> "正在编织回复与语音♪"
         state.streaming -> "爱莉正在思考回复…♪"
+        activeSessionTitle != null && ttsEnabled && voiceMode == SettingsStore.VOICE_ELYSIA ->
+            "$activeSessionTitle · 爱莉音色已开启"
+        activeSessionTitle != null -> "$activeSessionTitle · 在线陪伴♪"
         palette.isDark && ttsEnabled -> "星海下的真我 · 语音已开启♪"
         palette.isDark -> "星海下的真我 · 在线陪伴♪"
         ttsEnabled && voiceMode == SettingsStore.VOICE_ELYSIA -> "粉色妖精小姐 · 爱莉音色已开启♪"
@@ -255,24 +317,35 @@ fun ChatScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.subtitleColor,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     },
                     trailing = {
-                        ElysiaIconChip(
-                            highlighted = ttsEnabled,
-                            onClick = {
-                                val next = !ttsEnabled
-                                scope.launch { app.container.settings.setTtsEnabled(next) }
-                                if (!next) {
-                                    tts.stop()
-                                    voiceClient.stop()
-                                    pendingVoiceId = 0L
-                                }
-                            },
-                        ) { tint ->
-                            ElysiaIcons.Speaker(enabled = ttsEnabled, tint = tint)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ElysiaIconChip(
+                                highlighted = ttsEnabled,
+                                onClick = {
+                                    val next = !ttsEnabled
+                                    scope.launch { app.container.settings.setTtsEnabled(next) }
+                                    if (!next) {
+                                        tts.stop()
+                                        voiceClient.stop()
+                                        pendingVoiceId = 0L
+                                    }
+                                },
+                            ) { tint ->
+                                ElysiaIcons.Speaker(enabled = ttsEnabled, tint = tint)
+                            }
+                            ElysiaIconChip(
+                                onClick = { showSessionMenu = true },
+                            ) { tint ->
+                                ElysiaIcons.More(tint = tint)
+                            }
                         }
                     },
                 )
@@ -341,21 +414,14 @@ fun ChatScreen(
                         state = state,
                         listState = listState,
                         voiceWaiting = ttsEnabled && voiceMode == SettingsStore.VOICE_ELYSIA,
-                        onCopy = { clipboard.setText(AnnotatedString(it)) },
+                        voiceBusy = voiceBusy,
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(it))
+                            Toast.makeText(context, "收进剪贴板啦♪", Toast.LENGTH_SHORT).show()
+                        },
+                        onSelectCopy = { selectCopyText = it },
                         onSpeak = { text, id -> speak(text, id) },
                         hiddenId = pendingVoiceId,
-                        onDelete = { bubble, forget ->
-                            if (forget) {
-                                forgetTarget = bubble
-                            } else {
-                                viewModel.deleteSegment(
-                                    bubble.messageId,
-                                    bubble.partIndex,
-                                    bubble.segmentIndex,
-                                    false,
-                                )
-                            }
-                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -363,30 +429,78 @@ fun ChatScreen(
         }
     }
 
-    forgetTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { forgetTarget = null },
-            title = { Text("删除并遗忘？") },
-            text = {
-                Text(
-                    "会删掉这个气泡，并清除由这条消息抽取出的事实。\n" +
-                        "窗口摘要没法精确撤回——要她彻底忘掉某件事，去「记忆晶簇」页把对应摘要也删掉。"
-                )
+    selectCopyText?.let { rawText ->
+        ElysiaSelectCopyDialog(
+            text = rawText,
+            onCopyAll = {
+                clipboard.setText(AnnotatedString(rawText))
+                Toast.makeText(context, "整段话都收进剪贴板啦♪", Toast.LENGTH_SHORT).show()
+                selectCopyText = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteSegment(
-                        target.messageId,
-                        target.partIndex,
-                        target.segmentIndex,
-                        true,
-                    )
-                    forgetTarget = null
-                }) { Text("删除") }
+            onDismiss = { selectCopyText = null },
+        )
+    }
+
+    if (showSessionMenu) {
+        ElysiaSessionManagerDialog(
+            sessionCount = state.sessions.size.coerceAtLeast(1),
+            hasMessages = state.messages.isNotEmpty(),
+            onNewSession = {
+                showSessionMenu = false
+                viewModel.createNewSession {
+                    Toast.makeText(context, "翻开新的一页啦♪ 想聊点什么呢？", Toast.LENGTH_SHORT).show()
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { forgetTarget = null }) { Text("取消") }
+            onOpenSessionList = {
+                showSessionMenu = false
+                showSessionList = true
             },
+            onRequestClear = {
+                showSessionMenu = false
+                showClearConfirm = true
+            },
+            onDismiss = { showSessionMenu = false },
+        )
+    }
+
+    if (showSessionList) {
+        ElysiaSessionListDialog(
+            sessions = state.sessions,
+            activeSessionId = state.activeSessionId,
+            onSelect = { sid ->
+                showSessionList = false
+                viewModel.switchSession(sid)
+            },
+            onDelete = { sid ->
+                viewModel.deleteSession(sid)
+                Toast.makeText(context, "已把这一页轻轻收起啦♪", Toast.LENGTH_SHORT).show()
+            },
+            onNewSession = {
+                showSessionList = false
+                viewModel.createNewSession {
+                    Toast.makeText(context, "翻开新的一页啦♪ 想聊点什么呢？", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showSessionList = false },
+        )
+    }
+
+    if (showClearConfirm) {
+        ElysiaClearChatDialog(
+            onConfirm = {
+                showClearConfirm = false
+                tts.stop()
+                voiceClient.stop()
+                pendingVoiceId = 0L
+                spokenMessageId = null
+                ttsStreamId = 0L
+                ttsSegmentCount = 0
+                ttsEndedId = 0L
+                viewModel.clearCurrentSession {
+                    Toast.makeText(context, "这一页已经轻轻拂去啦♪", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showClearConfirm = false },
         )
     }
 
@@ -534,10 +648,11 @@ private fun MessageList(
     state: ChatUiState,
     listState: LazyListState,
     voiceWaiting: Boolean,
+    voiceBusy: Boolean,
     onCopy: (String) -> Unit,
+    onSelectCopy: (String) -> Unit,
     onSpeak: (String, Long) -> Unit,
     hiddenId: Long,
-    onDelete: (Bubble, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val bubbles = remember(state.messages, hiddenId) { buildBubbles(state.messages, hiddenId) }
@@ -575,9 +690,10 @@ private fun MessageList(
             BubbleRow(
                 bubble = bubbles[index],
                 voiceWaiting = voiceWaiting,
+                voiceBusy = voiceBusy,
                 onCopy = onCopy,
+                onSelectCopy = onSelectCopy,
                 onSpeak = onSpeak,
-                onDelete = onDelete,
             )
         }
     }
@@ -588,12 +704,16 @@ private fun MessageList(
 private fun BubbleRow(
     bubble: Bubble,
     voiceWaiting: Boolean,
+    voiceBusy: Boolean,
     onCopy: (String) -> Unit,
+    onSelectCopy: (String) -> Unit,
     onSpeak: (String, Long) -> Unit,
-    onDelete: (Bubble, Boolean) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    val longPress = { menu = true }
+    val text = bubble.text
+    val longPress = {
+        if (!text.isNullOrBlank()) menu = true
+    }
 
     Box {
         if (bubble.isUser) {
@@ -616,9 +736,7 @@ private fun BubbleRow(
                     Image(
                         painter = painterResource(bubble.sticker),
                         contentDescription = "表情",
-                        modifier = Modifier
-                            .height(124.dp)
-                            .combinedClickable(onClick = {}, onLongClick = longPress),
+                        modifier = Modifier.height(124.dp),
                         contentScale = ContentScale.Fit,
                     )
                 } else {
@@ -631,40 +749,535 @@ private fun BubbleRow(
             }
         }
 
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            val text = bubble.text
-            if (!text.isNullOrBlank()) {
-                DropdownMenuItem(
-                    text = { Text("复制") },
-                    onClick = {
-                        menu = false
-                        onCopy(text)
-                    },
-                )
-            }
-            if (!bubble.isUser && !text.isNullOrBlank()) {
-                DropdownMenuItem(
-                    text = { Text("重读") },
-                    onClick = {
-                        menu = false
-                        onSpeak(text, bubble.messageId)
-                    },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("删除") },
-                onClick = {
+        if (menu && !text.isNullOrBlank()) {
+            ElysiaBubbleMenuDialog(
+                isAssistant = !bubble.isUser,
+                voiceBusy = voiceBusy,
+                onSpeak = {
                     menu = false
-                    onDelete(bubble, false)
+                    onSpeak(text, bubble.messageId)
                 },
-            )
-            DropdownMenuItem(
-                text = { Text("删除并遗忘") },
-                onClick = {
+                onCopyAll = {
                     menu = false
-                    onDelete(bubble, true)
+                    onCopy(text)
                 },
+                onSelectCopy = {
+                    menu = false
+                    onSelectCopy(text)
+                },
+                onDismiss = { menu = false },
             )
+        }
+    }
+}
+
+@Composable
+private fun ElysiaBubbleMenuDialog(
+    isAssistant: Boolean,
+    voiceBusy: Boolean,
+    onSpeak: () -> Unit,
+    onCopyAll: () -> Unit,
+    onSelectCopy: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, palette.cardBorder),
+            shadowElevation = 10.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ElysiaAvatar(size = 36.dp, ringWidth = 1.8.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "♪ 爱莉的小贴士 ♪",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (isAssistant) "想重温这句话，还是收藏起来呢？" else "想把这段话收进剪贴板吗？",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.subtitleColor,
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = palette.topBarBorder)
+
+                if (isAssistant) {
+                    ElysiaMenuActionRow(
+                        title = if (voiceBusy) "爱莉正在朗读中…" else "再听爱莉说一遍",
+                        subtitle = if (voiceBusy) "等这一遍念完再点哦，不会重复排队啦♪" else "用爱莉的声音轻轻再念给你听♪",
+                        enabled = !voiceBusy,
+                        accentBg = palette.pillPinkBg,
+                        accentFg = palette.pillPinkFg,
+                        onClick = onSpeak,
+                    )
+                }
+
+                ElysiaMenuActionRow(
+                    title = "把整段话收进剪贴板",
+                    subtitle = "一键复制这条完整消息",
+                    enabled = true,
+                    accentBg = palette.pillPurpleBg,
+                    accentFg = palette.pillPurpleFg,
+                    onClick = onCopyAll,
+                )
+
+                ElysiaMenuActionRow(
+                    title = "挑选想复制的句子",
+                    subtitle = "自由划选喜欢的某一句或局部文字",
+                    enabled = true,
+                    accentBg = palette.pillPinkBg.copy(alpha = 0.65f),
+                    accentFg = palette.pillPinkFg,
+                    onClick = onSelectCopy,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("先不用啦♪", color = palette.subtitleColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElysiaMenuActionRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    accentBg: Color,
+    accentFg: Color,
+    onClick: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (enabled) accentBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        border = BorderStroke(1.dp, if (enabled) palette.cardBorder else Color.Transparent),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) accentFg else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ElysiaSelectCopyDialog(
+    text: String,
+    onCopyAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, palette.cardBorder),
+            shadowElevation = 10.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "自由挑选想复制的文字♪",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "长按下方任意字句即可拖动滑块精准复制",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.subtitleColor,
+                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 72.dp, max = 280.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.pillPinkBg.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, palette.cardBorder),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(14.dp),
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onCopyAll) {
+                        Text("全部复制", color = palette.pillPinkFg)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    TextButton(onClick = onDismiss) {
+                        Text("好啦♪", color = palette.subtitleColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElysiaSessionManagerDialog(
+    sessionCount: Int,
+    hasMessages: Boolean,
+    onNewSession: () -> Unit,
+    onOpenSessionList: () -> Unit,
+    onRequestClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, palette.cardBorder),
+            shadowElevation = 10.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ElysiaAvatar(size = 36.dp, ringWidth = 1.8.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "♪ 爱莉的篇章小管家 ♪",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "想翻开新的一页，还是整理当前的对话呢？",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.subtitleColor,
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = palette.topBarBorder)
+
+                ElysiaMenuActionRow(
+                    title = "开启新篇章 ♪",
+                    subtitle = "新开一个清爽聊天窗口，当前对话好好收进往日篇章",
+                    enabled = true,
+                    accentBg = palette.pillPinkBg,
+                    accentFg = palette.pillPinkFg,
+                    onClick = onNewSession,
+                )
+
+                ElysiaMenuActionRow(
+                    title = "翻看往日篇章",
+                    subtitle = "在已经开启的 $sessionCount 个聊天窗口之间自由切换",
+                    enabled = true,
+                    accentBg = palette.pillPurpleBg,
+                    accentFg = palette.pillPurpleFg,
+                    onClick = onOpenSessionList,
+                )
+
+                ElysiaMenuActionRow(
+                    title = "轻拂当前聊天记录",
+                    subtitle = if (hasMessages) {
+                        "清空当前窗口气泡，但保留「记忆花笺」里的珍贵印象"
+                    } else {
+                        "这一页已经是干干净净的空白啦♪"
+                    },
+                    enabled = hasMessages,
+                    accentBg = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f),
+                    accentFg = MaterialTheme.colorScheme.error,
+                    onClick = onRequestClear,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("先不用啦♪", color = palette.subtitleColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElysiaSessionListDialog(
+    sessions: List<ChatSessionEntity>,
+    activeSessionId: String,
+    onSelect: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onNewSession: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    val timeFmt = remember { SimpleDateFormat("MM/dd HH:mm", Locale.CHINA) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, palette.cardBorder),
+            shadowElevation = 10.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "往日篇章 · 聊天窗口 ♪",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "每个窗口话题独立，但爱莉的长期记忆一直相连哦",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.subtitleColor,
+                )
+
+                HorizontalDivider(color = palette.topBarBorder)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    sessions.forEach { session ->
+                        val isActive = session.id == activeSessionId
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onSelect(session.id) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isActive) palette.pillPinkBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isActive) PinkPrimary.copy(alpha = 0.55f) else palette.cardBorder,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = session.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = timeFmt.format(Date(session.updatedAt)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                if (isActive) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = PinkPrimary,
+                                    ) {
+                                        Text(
+                                            text = "当前",
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                        )
+                                    }
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "切回",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.pillPurpleFg,
+                                        )
+                                        if (session.id != ChatRepository.DEFAULT_SESSION_ID) {
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                text = "收起",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.outline,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable { onDelete(session.id) }
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("先不用啦♪", color = palette.subtitleColor)
+                    }
+                    ElysiaGradientPillButton(
+                        text = "＋ 开启新篇章 ♪",
+                        onClick = onNewSession,
+                        horizontalPadding = 16.dp,
+                        verticalPadding = 9.dp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElysiaClearChatDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, palette.cardBorder),
+            shadowElevation = 10.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ElysiaAvatar(size = 36.dp, ringWidth = 1.8.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "要把这一页轻轻拂去吗？♪",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "清空当前聊天窗口记录",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.subtitleColor,
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.pillPinkBg.copy(alpha = 0.42f),
+                    border = BorderStroke(1.dp, palette.cardBorder),
+                ) {
+                    Text(
+                        text = "清空后，当前窗口里的对话气泡会像花瓣一样飘散、无法找回哦。\n\n不过别担心——爱莉记在「记忆花笺」里的心事日记和长期印象都会好好留着哒♪ 如果只是想换个新话题，也可以选「开启新篇章」哦。",
+                        modifier = Modifier.padding(14.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("再留一会儿♪", color = palette.subtitleColor)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onConfirm),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.error,
+                    ) {
+                        Text(
+                            text = "轻轻拂去",
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -994,27 +1607,30 @@ private data class Bubble(
     val streaming: Boolean = false,
 )
 
-private const val SENTENCE_END = "。！？!?…\n"
-
-/** 按句切分朗读片段；流式过程中只取已经说完的句子。 */
-private fun splitForSpeech(content: String, done: Boolean): List<String> {
+/**
+ * 按安全短句切分朗读片段：
+ * - 流式过程中只提取已落定句末标点（且不在引号内）的完整句，交给智能分句器拆块；
+ * - 整条回复完成后补齐剩余内容，保证引号完整、不切短碎片、不漏句。
+ */
+private fun splitForSpeech(content: String, done: Boolean): List<Pair<String, Int>> {
     val clean = content
         .replace(Regex("<sticker:\\w+>"), "")
-        .replace("<msg>", " ")
-    val result = mutableListOf<String>()
-    val builder = StringBuilder()
-    for (ch in clean) {
-        if (ch == '\n' && builder.isEmpty()) continue
-        builder.append(ch)
-        if (ch in SENTENCE_END) {
-            val sentence = builder.toString().trim()
-            if (sentence.isNotEmpty()) result += sentence
-            builder.clear()
+        .replace("<msg>", "\n")
+    if (done) {
+        return ElysiaVoiceClient.splitForSpeechSmart(clean)
+    }
+    var lastClosed = -1
+    var inQuote = false
+    for (i in clean.indices) {
+        val ch = clean[i]
+        if (ch == '“' || ch == '「') inQuote = true
+        else if (ch == '”' || ch == '」') inQuote = false
+        else if (!inQuote && ch in "。！？!?\n") {
+            lastClosed = i
         }
     }
-    val tail = builder.toString().trim()
-    if (done && tail.isNotEmpty()) result += tail
-    return result
+    if (lastClosed < 0) return emptyList()
+    return ElysiaVoiceClient.splitForSpeechSmart(clean.substring(0, lastClosed + 1))
 }
 
 private val StickerMap = mapOf(

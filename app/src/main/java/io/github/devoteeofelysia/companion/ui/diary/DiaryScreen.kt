@@ -58,26 +58,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun DiaryScreen(onBack: () -> Unit) {
     BackHandler { onBack() }
-
-    val context = LocalContext.current
-    val app = context.applicationContext as CompanionApp
-    val dao = app.container.db.emotionDiaryDao()
-    val scope = rememberCoroutineScope()
-    val palette = LocalElysiaPalette.current
-
-    val entries by remember { dao.observeAll() }
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-
-    var query by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<EmotionDiaryEntity?>(null) }
     var creating by remember { mutableStateOf(false) }
-
-    val filtered = remember(entries, query) {
-        if (query.isBlank()) entries
-        else entries.filter {
-            it.note.contains(query, ignoreCase = true) || it.moodLabel.contains(query, ignoreCase = true)
-        }
-    }
 
     ElysiaBackdrop {
         Scaffold(
@@ -102,70 +83,100 @@ fun DiaryScreen(onBack: () -> Unit) {
                 )
             },
         ) { inner ->
-            Column(
+            DiaryTabContent(
+                creating = creating,
+                onDismissCreate = { creating = false },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(inner)
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    color = palette.capsuleBg,
-                    border = BorderStroke(1.dp, palette.capsuleBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ElysiaIcons.Search(tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) {
-                                Text(
-                                    text = "搜索心情标签或花笺内容…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                )
-                            }
-                            BasicTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
+                    .padding(inner),
+            )
+        }
+    }
+}
 
-                if (filtered.isEmpty()) {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        ElysiaGlassCard {
-                            Text(
-                                text = if (query.isBlank()) {
-                                    "还没有日记。每天有窗口摘要后会自动生成一条；也可以点右上角「写一篇」亲自记录。"
-                                } else {
-                                    "没搜到匹配的日记。"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+@Composable
+fun DiaryTabContent(
+    creating: Boolean,
+    onDismissCreate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as CompanionApp
+    val dao = app.container.db.emotionDiaryDao()
+    val scope = rememberCoroutineScope()
+    val palette = LocalElysiaPalette.current
+
+    val entries by remember { dao.observeAll() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<EmotionDiaryEntity?>(null) }
+
+    val filtered = remember(entries, query) {
+        if (query.isBlank()) entries
+        else entries.filter {
+            it.note.contains(query, ignoreCase = true) || it.moodLabel.contains(query, ignoreCase = true)
+        }
+    }
+
+    Column(modifier = modifier) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = palette.capsuleBg,
+            border = BorderStroke(1.dp, palette.capsuleBorder),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ElysiaIcons.Search(tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "搜索心情标签或花笺内容…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
                     }
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(filtered, key = { it.id }) { entry ->
-                            DiaryCard(entry = entry, onClick = { editing = entry })
-                        }
-                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                ElysiaGlassCard {
+                    Text(
+                        text = if (query.isBlank()) {
+                            "还没有日记。每天有窗口摘要后会自动生成一条；也可以点右上角「写一篇」亲自记录。"
+                        } else {
+                            "没搜到匹配的日记。"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(filtered, key = { it.id }) { entry ->
+                    DiaryCard(entry = entry, onClick = { editing = entry })
                 }
             }
         }
@@ -192,7 +203,7 @@ fun DiaryScreen(onBack: () -> Unit) {
     if (creating) {
         EditDiaryDialog(
             entry = null,
-            onDismiss = { creating = false },
+            onDismiss = onDismissCreate,
             onSave = { label, intensity, note ->
                 val now = System.currentTimeMillis()
                 scope.launch {
@@ -210,7 +221,7 @@ fun DiaryScreen(onBack: () -> Unit) {
                         )
                     )
                 }
-                creating = false
+                onDismissCreate()
             },
             onDelete = null,
         )

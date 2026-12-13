@@ -5,24 +5,32 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.devoteeofelysia.companion.AppContainer
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
+import io.github.devoteeofelysia.companion.data.db.ChatSessionEntity
 import io.github.devoteeofelysia.companion.data.remote.ChatMessageDto
 import io.github.devoteeofelysia.companion.data.remote.StreamEvent
 import io.github.devoteeofelysia.companion.data.remote.SystemPrompt
+import io.github.devoteeofelysia.companion.data.repo.ChatRepository
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.pet.ElysiaPetOverlayService
+import io.github.devoteeofelysia.companion.pet.PetTrigger
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class ChatUiState(
     val messages: List<ChatMessageEntity> = emptyList(),
+    val sessions: List<ChatSessionEntity> = emptyList(),
+    val activeSessionId: String = ChatRepository.DEFAULT_SESSION_ID,
     val input: String = "",
     val streaming: Boolean = false,
     val error: String? = null,
@@ -34,6 +42,7 @@ data class ChatUiState(
 
 private class ApiFailure(val code: Int, message: String) : Exception(message)
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private val repo = container.chatRepository
@@ -51,7 +60,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            repo.messages().collect { list -> _ui.update { it.copy(messages = list) } }
+            repo.ensureDefaultSession()
+        }
+        viewModelScope.launch {
+            repo.sessions().collect { list ->
+                _ui.update { it.copy(sessions = list) }
+            }
+        }
+        viewModelScope.launch {
+            settings.activeSessionId.collect { sid ->
+                _ui.update { it.copy(activeSessionId = sid) }
+            }
+        }
+        viewModelScope.launch {
+            settings.activeSessionId
+                .flatMapLatest { sid -> repo.messages(sid) }
+                .collect { list -> _ui.update { it.copy(messages = list) } }
         }
         viewModelScope.launch {
             settings.model.collect { model -> _ui.update { it.copy(model = model) } }
@@ -65,6 +89,47 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { container.memoryEngine.processClosedWindows() }
         }
         refreshCost()
+    }
+
+    fun createNewSession(onCreated: (ChatSessionEntity) -> Unit = {}) {
+        job?.cancel()
+        viewModelScope.launch {
+            val session = repo.createSession()
+            settings.setActiveSessionId(session.id)
+            _ui.update { it.copy(activeSessionId = session.id, error = null) }
+            onCreated(session)
+        }
+    }
+
+    fun switchSession(sessionId: String) {
+        if (sessionId == _ui.value.activeSessionId) return
+        job?.cancel()
+        viewModelScope.launch {
+            settings.setActiveSessionId(sessionId)
+            _ui.update { it.copy(activeSessionId = sessionId, error = null) }
+        }
+    }
+
+    fun clearCurrentSession(onCleared: () -> Unit = {}) {
+        val sid = _ui.value.activeSessionId
+        job?.cancel()
+        viewModelScope.launch {
+            repo.clearSession(sid)
+            _ui.update { it.copy(error = null) }
+            onCleared()
+        }
+    }
+
+    fun deleteSession(sessionId: String) {
+        val isCurrent = sessionId == _ui.value.activeSessionId
+        if (isCurrent) job?.cancel()
+        viewModelScope.launch {
+            val fallbackId = repo.deleteSession(sessionId)
+            if (isCurrent) {
+                settings.setActiveSessionId(fallbackId)
+                _ui.update { it.copy(activeSessionId = fallbackId, error = null) }
+            }
+        }
     }
 
     fun onInputChange(text: String) {
@@ -113,8 +178,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         _ui.update { it.copy(input = "", error = null) }
+        val sessionId = state.activeSessionId
         viewModelScope.launch {
-            val userMessage = repo.insertUserMessage(text)
+            val userMessage = repo.insertUserMessage(text, sessionId = sessionId)
             requestReply(userMessage)
         }
     }
@@ -124,11 +190,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun retry() {
+        val sessionId = _ui.value.activeSessionId
         viewModelScope.launch {
-            val last = repo.lastAssistant() ?: return@launch
+            val last = repo.lastAssistant(sessionId) ?: return@launch
             if (last.status != "error" && last.status != "interrupted") return@launch
             repo.deleteMessage(last.id)
-            val user = repo.lastUserMessage() ?: return@launch
+            val user = repo.lastUserMessage(sessionId) ?: return@launch
             requestReply(user)
         }
     }
@@ -141,7 +208,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             usage = null
 
             val model = _ui.value.model
-            val history = repo.history(16).filter { it.content.isNotBlank() }
+            val history = repo.history(sessionId = userMessage.sessionId, limit = 16)
+                .filter { it.content.isNotBlank() }
             val stickersLeft = (SettingsStore.DAILY_STICKER_LIMIT - settings.stickerCount(container.today()))
                 .coerceAtLeast(0)
 
@@ -149,6 +217,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 model = model,
                 requestId = UUID.randomUUID().toString(),
                 windowId = userMessage.windowId,
+                sessionId = userMessage.sessionId,
             )
             var lastFlush = 0L
 
@@ -187,6 +256,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
                 val text = buffer.toString().trim()
                 repo.updateAssistant(assistantId, text, "done", usage?.completion ?: 0)
+                ElysiaPetOverlayService.notifyAppEvent(container.context, PetTrigger.EVENT_CHAT_REPLY)
                 usage?.let { repo.recordUsage(module = "chat", model = model, usage = it) }
                 val stickers = STICKER_REGEX.findAll(text).count()
                 if (stickers > 0) settings.addStickers(container.today(), stickers)

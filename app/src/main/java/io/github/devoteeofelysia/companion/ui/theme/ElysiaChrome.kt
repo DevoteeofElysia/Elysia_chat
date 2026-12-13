@@ -626,4 +626,15 @@ object ElysiaIcons {
             }
         }
     }
+
+    @Composable
+    fun More(tint: Color, modifier: Modifier = Modifier) {
+        Canvas(modifier.size(20.dp)) {
+            val r = size.minDimension * 0.095f
+            val cy = size.height * 0.5f
+            drawCircle(tint, radius = r, center = Offset(size.width * 0.22f, cy))
+            drawCircle(tint, radius = r, center = Offset(size.width * 0.50f, cy))
+            drawCircle(tint, radius = r, center = Offset(size.width * 0.78f, cy))
+        }
+    }
 }

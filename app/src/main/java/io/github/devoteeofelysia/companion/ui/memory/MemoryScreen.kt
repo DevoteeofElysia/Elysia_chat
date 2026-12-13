@@ -63,23 +63,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MemoryScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val app = context.applicationContext as CompanionApp
-    val db = app.container.db
-    val scope = rememberCoroutineScope()
-    val palette = LocalElysiaPalette.current
-
-    val facts by remember(db) { db.factDao().observeAll() }
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-    val summaries by remember(db) { db.summaryDao().observeAll() }
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-    val vectorCount by remember(db) { db.memoryVectorDao().observeCount() }
-        .collectAsStateWithLifecycle(initialValue = 0)
-
     BackHandler { onBack() }
-
-    var editing by remember { mutableStateOf<FactEntity?>(null) }
-    var confirmClear by remember { mutableStateOf(false) }
 
     ElysiaBackdrop {
         Scaffold(
@@ -96,13 +80,38 @@ fun MemoryScreen(onBack: () -> Unit) {
                 )
             },
         ) { inner ->
-            LazyColumn(
+            MemoryTabContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(inner),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            )
+        }
+    }
+}
+
+@Composable
+fun MemoryTabContent(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val app = context.applicationContext as CompanionApp
+    val db = app.container.db
+    val scope = rememberCoroutineScope()
+    val palette = LocalElysiaPalette.current
+
+    val facts by remember(db) { db.factDao().observeAll() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val summaries by remember(db) { db.summaryDao().observeAll() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val vectorCount by remember(db) { db.memoryVectorDao().observeCount() }
+        .collectAsStateWithLifecycle(initialValue = 0)
+
+    var editing by remember { mutableStateOf<FactEntity?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -227,8 +236,6 @@ fun MemoryScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(14.dp))
                 }
             }
-        }
-    }
 
     editing?.let { fact ->
         EditFactDialog(

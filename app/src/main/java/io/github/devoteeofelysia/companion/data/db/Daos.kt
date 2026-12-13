@@ -2,9 +2,34 @@ package io.github.devoteeofelysia.companion.data.db
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ChatSessionDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(session: ChatSessionEntity)
+
+    @Query("SELECT * FROM chat_session ORDER BY updated_at DESC")
+    fun observeAll(): Flow<List<ChatSessionEntity>>
+
+    @Query("SELECT * FROM chat_session ORDER BY updated_at DESC")
+    suspend fun listAll(): List<ChatSessionEntity>
+
+    @Query("SELECT * FROM chat_session WHERE id = :id")
+    suspend fun byId(id: String): ChatSessionEntity?
+
+    @Query("UPDATE chat_session SET title = :title, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updateTitle(id: String, title: String, updatedAt: Long)
+
+    @Query("UPDATE chat_session SET updated_at = :updatedAt WHERE id = :id")
+    suspend fun touch(id: String, updatedAt: Long)
+
+    @Query("DELETE FROM chat_session WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
 
 @Dao
 interface ChatMessageDao {
@@ -17,6 +42,9 @@ interface ChatMessageDao {
     @Query("SELECT * FROM chat_message ORDER BY created_at ASC")
     fun observeAll(): Flow<List<ChatMessageEntity>>
 
+    @Query("SELECT * FROM chat_message WHERE session_id = :sessionId ORDER BY created_at ASC")
+    fun observeBySession(sessionId: String): Flow<List<ChatMessageEntity>>
+
     @Query("SELECT * FROM chat_message WHERE id = :id")
     suspend fun byId(id: Long): ChatMessageEntity?
 
@@ -26,8 +54,17 @@ interface ChatMessageDao {
     @Query("SELECT * FROM chat_message WHERE role = :role ORDER BY created_at DESC LIMIT 1")
     suspend fun lastByRole(role: String): ChatMessageEntity?
 
+    @Query("SELECT * FROM chat_message WHERE session_id = :sessionId AND role = :role ORDER BY created_at DESC LIMIT 1")
+    suspend fun lastByRoleInSession(sessionId: String, role: String): ChatMessageEntity?
+
     @Query("SELECT * FROM chat_message WHERE status IN ('done', 'interrupted') ORDER BY created_at DESC LIMIT :limit")
     suspend fun recentForPrompt(limit: Int): List<ChatMessageEntity>
+
+    @Query(
+        "SELECT * FROM chat_message WHERE session_id = :sessionId AND status IN ('done', 'interrupted') " +
+            "ORDER BY created_at DESC LIMIT :limit"
+    )
+    suspend fun recentForPromptBySession(sessionId: String, limit: Int): List<ChatMessageEntity>
 
     @Query("SELECT * FROM chat_message WHERE window_id = :windowId ORDER BY created_at ASC")
     suspend fun byWindow(windowId: String): List<ChatMessageEntity>
@@ -37,6 +74,9 @@ interface ChatMessageDao {
 
     @Query("SELECT MAX(created_at) FROM chat_message")
     suspend fun lastMessageAt(): Long?
+
+    @Query("DELETE FROM chat_message WHERE session_id = :sessionId")
+    suspend fun clearSession(sessionId: String)
 
     @Query("DELETE FROM chat_message")
     suspend fun clear()

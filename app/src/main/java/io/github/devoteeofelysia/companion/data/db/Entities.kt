@@ -5,10 +5,22 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/** 聊天篇章（多窗口会话）。 */
+@Entity(
+    tableName = "chat_session",
+    indices = [Index("updated_at")],
+)
+data class ChatSessionEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
 /** 原始聊天消息：7 天 TTL，不加密。 */
 @Entity(
     tableName = "chat_message",
-    indices = [Index("created_at"), Index("expires_at"), Index("window_id")],
+    indices = [Index("created_at"), Index("expires_at"), Index("window_id"), Index("session_id")],
 )
 data class ChatMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -18,6 +30,7 @@ data class ChatMessageEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "expires_at") val expiresAt: Long,
     @ColumnInfo(name = "window_id") val windowId: String? = null,
+    @ColumnInfo(name = "session_id", defaultValue = "default") val sessionId: String = "default",
     /** sending / streaming / done / interrupted / error */
     val status: String = "done",
     @ColumnInfo(name = "token_count") val tokenCount: Int = 0,

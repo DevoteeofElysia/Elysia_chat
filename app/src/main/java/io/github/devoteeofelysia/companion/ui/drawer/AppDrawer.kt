@@ -36,6 +36,7 @@ object Screens {
     const val CHAT = "chat"
     const val MEMORY = "memory"
     const val DIARY = "diary"
+    const val STUDY = "study"
     const val REMINDER = "reminder"
     const val COST = "cost"
     const val API_KEY = "api"
@@ -107,11 +108,15 @@ fun AppDrawerContent(
                 DrawerEntry("聊天", current == Screens.CHAT, { onSelect(Screens.CHAT) }) { tint ->
                     ElysiaIcons.Chat(tint)
                 }
-                DrawerEntry("记忆晶簇", current == Screens.MEMORY, { onSelect(Screens.MEMORY) }) { tint ->
-                    ElysiaIcons.Crystal(tint)
-                }
-                DrawerEntry("花笺日记", current == Screens.DIARY, { onSelect(Screens.DIARY) }) { tint ->
+                DrawerEntry(
+                    "记忆花笺",
+                    current == Screens.MEMORY || current == Screens.DIARY,
+                    { onSelect(Screens.MEMORY) },
+                ) { tint ->
                     ElysiaIcons.Diary(tint)
+                }
+                DrawerEntry("乐土自习室", current == Screens.STUDY, { onSelect(Screens.STUDY) }) { tint ->
+                    ElysiaIcons.Crystal(tint)
                 }
                 DrawerEntry("心愿提醒", current == Screens.REMINDER, { onSelect(Screens.REMINDER) }) { tint ->
                     ElysiaIcons.Bell(tint)

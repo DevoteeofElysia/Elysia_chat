@@ -29,22 +29,23 @@ import io.github.devoteeofelysia.companion.BuildConfig
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.ui.chat.ChatScreen
 import io.github.devoteeofelysia.companion.ui.cost.CostScreen
-import io.github.devoteeofelysia.companion.ui.diary.DiaryScreen
 import io.github.devoteeofelysia.companion.ui.drawer.AppDrawerContent
 import io.github.devoteeofelysia.companion.ui.drawer.Screens
-import io.github.devoteeofelysia.companion.ui.memory.MemoryScreen
+import io.github.devoteeofelysia.companion.ui.memory.MemoryDiaryScreen
 import io.github.devoteeofelysia.companion.ui.onboarding.OnboardingScreen
 import io.github.devoteeofelysia.companion.ui.reminder.RemindersScreen
 import io.github.devoteeofelysia.companion.ui.settings.ApiKeyScreen
 import io.github.devoteeofelysia.companion.ui.settings.PlaceholderScreen
 import io.github.devoteeofelysia.companion.ui.settings.SettingsScreen
 import io.github.devoteeofelysia.companion.ui.splash.SplashScreen
+import io.github.devoteeofelysia.companion.ui.study.StudyScreen
 import kotlinx.coroutines.launch
 
 @Composable
 fun AppRoot() {
     var ready by rememberSaveable { mutableStateOf(false) }
     var screen by rememberSaveable { mutableStateOf(Screens.CHAT) }
+    var chatDraft by remember { mutableStateOf<String?>(null) }
     var showExit by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -88,8 +89,16 @@ fun AppRoot() {
                 )
 
                 onboarded == false -> OnboardingScreen(onDone = { })
-                screen == Screens.MEMORY -> MemoryScreen(onBack = { screen = Screens.CHAT })
-                screen == Screens.DIARY -> DiaryScreen(onBack = { screen = Screens.CHAT })
+                screen == Screens.MEMORY || screen == Screens.DIARY -> MemoryDiaryScreen(
+                    onBack = { screen = Screens.CHAT },
+                )
+                screen == Screens.STUDY -> StudyScreen(
+                    onBack = { screen = Screens.CHAT },
+                    onFeynmanReview = { prompt ->
+                        chatDraft = prompt
+                        screen = Screens.CHAT
+                    },
+                )
                 screen == Screens.REMINDER -> RemindersScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.COST -> CostScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.API_KEY -> ApiKeyScreen(onBack = { screen = Screens.CHAT })
@@ -105,6 +114,8 @@ fun AppRoot() {
                 else -> ChatScreen(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     listState = chatListState,
+                    initialDraft = chatDraft,
+                    onDraftConsumed = { chatDraft = null },
                 )
             }
         }
