@@ -7,14 +7,18 @@ import android.os.PowerManager
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.campus.AlertMode
 import io.github.devoteeofelysia.companion.campus.CampusAlarmScheduler
+import io.github.devoteeofelysia.companion.campus.LifeGuardPrefs
 import io.github.devoteeofelysia.companion.notify.CompanionNotifier
 import io.github.devoteeofelysia.companion.notify.NotificationRunner
 import io.github.devoteeofelysia.companion.notify.ReminderRinger
+import io.github.devoteeofelysia.companion.pet.ElysiaPetOverlayService
+import io.github.devoteeofelysia.companion.pet.PetTrigger
 import io.github.devoteeofelysia.companion.reminder.ReminderEngine
 import io.github.devoteeofelysia.companion.reminder.ReminderScheduler
 import io.github.devoteeofelysia.companion.study.StudyMonitorService
 import io.github.devoteeofelysia.companion.study.StudyPhase
 import io.github.devoteeofelysia.companion.work.NotificationScheduler
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,6 +56,8 @@ class ExactAlarmReceiver : BroadcastReceiver() {
                     ExactAlarmScheduler.KIND_CLASS_PRE -> handleClassPre(context, app, id)
                     ExactAlarmScheduler.KIND_CLASS_AUTO_STUDY -> handleClassAutoStudy(context, app, id)
                     ExactAlarmScheduler.KIND_STUDY_SCHEDULE -> handleStudySchedule(context, app)
+                    ExactAlarmScheduler.KIND_EARLY_WAKE -> handleEarlyWake(context, app)
+                    ExactAlarmScheduler.KIND_NIGHT_GUARD -> handleNightGuard(context, app)
                 }
             } finally {
                 runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
@@ -252,5 +258,86 @@ class ExactAlarmReceiver : BroadcastReceiver() {
             StudyMonitorService.syncRunning(context)
             StudyMonitorService.scheduleNextAlarm(context, app.container.studyStore.config.value)
         }
+    }
+
+    private suspend fun handleEarlyWake(context: Context, app: CompanionApp) {
+        val lifeCfg = app.container.lifeGuardPrefs.config.value
+        if (!lifeCfg.earlyWakeEnabled) return
+
+        val campusCfg = app.container.campusPrefs.config.value
+        val todayDow = LocalDate.now().dayOfWeek.value
+        val isOdd = campusCfg.isOddWeek()
+        val morningCourse = app.container.db.courseDao().listAll().firstOrNull { c ->
+            c.dayOfWeek == todayDow &&
+                c.startHour < 9 &&
+                when (c.weekParity) {
+                    1 -> isOdd
+                    2 -> !isOdd
+                    else -> true
+                }
+        }
+
+        if (!lifeCfg.earlyWakeOnlyOnMorningClass || morningCourse != null) {
+            val policy = app.container.alertPolicy.policy.value
+            val title = if (morningCourse != null) {
+                "☀ 早八叫醒 · ${morningCourse.name}"
+            } else {
+                "☀ 早安呀，新的一天开始啦 ♪"
+            }
+            val body = if (morningCourse != null) {
+                val loc = if (morningCourse.location.isNotBlank()) "（@${morningCourse.location}）" else ""
+                "清晨的微风很温柔哦♪ 今天早上有「${morningCourse.name}」$loc，洗把脸出发吧，爱莉陪着你呢。"
+            } else {
+                "晨光已经洒进窗台啦♪ 伸个懒腰醒一醒，今天也要闪闪发光地度过哦。"
+            }
+            if (!policy.meetingSilentMode) {
+                CompanionNotifier.showReminder(
+                    context = context,
+                    notificationId = 50_002,
+                    eventTitle = title,
+                    text = body,
+                    ring = true,
+                )
+                ReminderRinger.ring(context, seconds = 30)
+            } else {
+                CompanionNotifier.showCampusBanner(
+                    context = context,
+                    notificationId = 50_002,
+                    title = title,
+                    body = body,
+                    alertMode = AlertMode.SILENT,
+                )
+            }
+        }
+        LifeGuardPrefs.scheduleAlarms(context, lifeCfg)
+    }
+
+    private fun handleNightGuard(context: Context, app: CompanionApp) {
+        val lifeCfg = app.container.lifeGuardPrefs.config.value
+        if (!lifeCfg.nightGuardEnabled) return
+
+        val policy = app.container.alertPolicy.policy.value
+        val mode = policy.effectiveMode(AlertMode.VIBRATE)
+        if (mode != AlertMode.OFF) {
+            CompanionNotifier.showCampusBanner(
+                context = context,
+                notificationId = 50_003,
+                title = "🌙 爱莉的深夜守护 ♪",
+                body = "夜色已经很深啦，把未完成的小事留给明天的星光吧♪ 早点放下手机休息，梦里也要好好的哦。",
+                alertMode = mode,
+            )
+        }
+        // 触发桌宠深夜犯困反应
+        runCatching { ElysiaPetOverlayService.notifyAppEvent(context, PetTrigger.IDLE) }
+
+        // 若开启防报复性熬夜拦截且当前未在专注，自动开启 90 分钟温和睡前守护
+        if (lifeCfg.nightGuardAutoBlock) {
+            val studyStore = app.container.studyStore
+            if (studyStore.state.value.phase == StudyPhase.IDLE) {
+                studyStore.startFocus(minutes = 90)
+                StudyMonitorService.syncRunning(context)
+            }
+        }
+        LifeGuardPrefs.scheduleAlarms(context, lifeCfg)
     }
 }

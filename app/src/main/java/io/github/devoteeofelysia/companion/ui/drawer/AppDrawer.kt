@@ -38,6 +38,8 @@ object Screens {
     const val DIARY = "diary"
     const val DDL = "ddl"
     const val TIMETABLE = "timetable"
+    const val FLASHCARD = "flashcard"
+    const val EXPENSE = "expense"
     const val STUDY = "study"
     const val REMINDER = "reminder"
     const val COST = "cost"
@@ -125,6 +127,12 @@ fun AppDrawerContent(
                 }
                 DrawerEntry("时光课表", current == Screens.TIMETABLE, { onSelect(Screens.TIMETABLE) }) { tint ->
                     ElysiaIcons.Diary(tint)
+                }
+                DrawerEntry("爱莉抽背", current == Screens.FLASHCARD, { onSelect(Screens.FLASHCARD) }) { tint ->
+                    ElysiaIcons.Crystal(tint)
+                }
+                DrawerEntry("流光账本", current == Screens.EXPENSE, { onSelect(Screens.EXPENSE) }) { tint ->
+                    ElysiaIcons.Coin(tint)
                 }
                 DrawerEntry("灵感开销", current == Screens.COST, { onSelect(Screens.COST) }) { tint ->
                     ElysiaIcons.Coin(tint)

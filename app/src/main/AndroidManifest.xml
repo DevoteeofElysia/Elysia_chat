@@ -101,6 +101,26 @@
             android:name=".exact.ExactAlarmReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".stealth.DormStealthReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.devoteeofelysia.stealth.TOGGLE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".widget.EternalWidgetProvider"
+            android:exported="true"
+            android:label="Eternal 水晶日程">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_eternal_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

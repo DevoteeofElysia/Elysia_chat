@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.R
+import io.github.devoteeofelysia.companion.campus.ExpenseParser
 import io.github.devoteeofelysia.companion.campus.PhotoOcrHelper
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
 import io.github.devoteeofelysia.companion.data.db.ChatSessionEntity
@@ -420,11 +421,21 @@ fun ChatScreen(
             },
             bottomBar = {
                 // 严守：输入栏外层使用 navigationBars.union(ime)，防止软键盘弹出白屏
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 ) {
+                    state.latestExpense?.let { receipt ->
+                        ChatExpenseTicketBanner(
+                            receipt = receipt,
+                            onUndo = {
+                                viewModel.undoLatestExpense()
+                                Toast.makeText(context, "已撤销这笔随手记账♪", Toast.LENGTH_SHORT).show()
+                            },
+                            onDismiss = viewModel::dismissExpenseReceipt,
+                        )
+                    }
                     ChatInputBar(
                         state = state,
                         viewModel = viewModel,
@@ -640,6 +651,91 @@ fun ChatScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun ChatExpenseTicketBanner(
+    receipt: ChatExpenseReceipt,
+    onUndo: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = if (palette.isDark) Color(0xFF2B1D3F) else Color(0xFFFFFDF9),
+        border = BorderStroke(1.2.dp, Color(0x5CE676A8)),
+        shadowElevation = 6.dp,
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            if (palette.isDark) listOf(Color(0xFF472349), Color(0xFF342252))
+                            else listOf(Color(0x66FFDEEE), Color(0x55E2D6FC))
+                        )
+                    )
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "✿ 爱莉随手记账 · 自动入账",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (palette.isDark) Color(0xFFFFCFE4) else Color(0xFF7B2B65),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "撤销",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.clickable(onClick = onUndo),
+                    )
+                    Text(
+                        text = "收起",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.subtitleColor,
+                        modifier = Modifier.clickable(onClick = onDismiss),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${ExpenseParser.categoryIcon(receipt.category)} ${receipt.category} · ${receipt.note}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "本月已花 ¥%.1f / ¥%.0f · 日均余粮 ¥%.1f/天".format(
+                            receipt.monthSpent, receipt.monthBudget, receipt.dailyAllowance
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF1F8765),
+                    )
+                }
+                Text(
+                    text = "−¥%.1f".format(receipt.amount),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFC6336B),
+                )
+            }
+        }
     }
 }
 

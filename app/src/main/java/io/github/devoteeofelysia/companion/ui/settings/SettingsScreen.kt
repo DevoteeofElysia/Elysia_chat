@@ -58,6 +58,7 @@ import io.github.devoteeofelysia.companion.exact.ExactAlarmScheduler
 import io.github.devoteeofelysia.companion.notify.CompanionNotifier
 import io.github.devoteeofelysia.companion.notify.NotificationRunner
 import io.github.devoteeofelysia.companion.reminder.ReminderScheduler
+import io.github.devoteeofelysia.companion.stealth.DormStealthManager
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaBackdrop
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaGlassCard
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaGradientPillButton
@@ -95,6 +96,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val themeMode by remember { settings.themeMode }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.THEME_SYSTEM)
     val alertPolicy by app.container.alertPolicy.policy.collectAsStateWithLifecycle()
+    val lifeGuardCfg by app.container.lifeGuardPrefs.config.collectAsStateWithLifecycle()
     val voiceUrl by remember { settings.voiceUrl }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_URL)
     val voiceRef by remember { settings.voiceRef }
@@ -229,7 +231,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             modifier = Modifier.weight(1f),
                         )
                         ElysiaPillBadge(
-                            text = if (alertPolicy.meetingSilentMode) "🤫 会议静音中" else "正常提醒",
+                            text = if (alertPolicy.meetingSilentMode) "☾ 静谧免打扰" else "正常提醒",
                             containerColor = if (alertPolicy.meetingSilentMode) palette.pillTealBg else palette.pillPurpleBg,
                             contentColor = if (alertPolicy.meetingSilentMode) palette.pillTealFg else palette.pillPurpleFg,
                         )
@@ -238,7 +240,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "🤫 会议 / 上课免打扰总闸",
+                                text = "☾ 会议 / 上课静谧总闸",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -252,6 +254,28 @@ fun SettingsScreen(onBack: () -> Unit) {
                             checked = alertPolicy.meetingSilentMode,
                             onCheckedChange = { v ->
                                 app.container.alertPolicy.update { it.copy(meetingSilentMode = v) }
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "☾ 下拉通知栏 · 宿舍一键静谧栏",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "常驻下拉栏，点一下立刻静音、收起桌宠并开启静谧免打扰",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = lifeGuardCfg.stealthBarEnabled,
+                            onCheckedChange = { v ->
+                                app.container.lifeGuardPrefs.update { it.copy(stealthBarEnabled = v) }
+                                DormStealthManager.syncNotification(context)
                             },
                         )
                     }

@@ -6,9 +6,18 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import io.github.devoteeofelysia.companion.campus.CampusPrefs
+import io.github.devoteeofelysia.companion.campus.LifeGuardConfig
+import io.github.devoteeofelysia.companion.campus.LifeGuardPrefs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,9 +109,13 @@ fun StudyScreen(
     val context = LocalContext.current
     val app = context.applicationContext as CompanionApp
     val store = app.container.studyStore
+    val lifePrefs = app.container.lifeGuardPrefs
     val config by store.config.collectAsStateWithLifecycle()
     val state by store.state.collectAsStateWithLifecycle()
+    val lifeCfg by lifePrefs.config.collectAsStateWithLifecycle()
     val palette = LocalElysiaPalette.current
+    var showWakeDialog by remember { mutableStateOf(false) }
+    var showNightDialog by remember { mutableStateOf(false) }
 
     var hasUsagePerm by remember { mutableStateOf(StudyMonitorService.hasUsageStatsPermission(context)) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -236,45 +249,73 @@ fun StudyScreen(
                 }
 
                 if (selectedTab == 0) {
-                    // 番茄专注圆环卡
-                    ElysiaGlassCard {
-                        val rem = state.remainingSeconds(nowMs)
-                        val totalSec = when (state.phase) {
-                            StudyPhase.FOCUSING -> (state.plannedFocusMinutes * 60).coerceAtLeast(1)
-                            StudyPhase.BREAK -> (config.breakMinutes * 60).coerceAtLeast(1)
-                            StudyPhase.IDLE -> (config.focusMinutes * 60).coerceAtLeast(1)
-                        }
-                        val progress = if (state.phase == StudyPhase.IDLE) 1f else (rem.toFloat() / totalSec).coerceIn(0f, 1f)
-                        val displaySec = if (state.phase == StudyPhase.IDLE) config.focusMinutes * 60 else rem
+                    // 乐土自习室 2.0：深邃星海发光圆环主视觉卡
+                    val rem = state.remainingSeconds(nowMs)
+                    val totalSec = when (state.phase) {
+                        StudyPhase.FOCUSING -> (state.plannedFocusMinutes * 60).coerceAtLeast(1)
+                        StudyPhase.BREAK -> (config.breakMinutes * 60).coerceAtLeast(1)
+                        StudyPhase.IDLE -> (config.focusMinutes * 60).coerceAtLeast(1)
+                    }
+                    val progress = if (state.phase == StudyPhase.IDLE) 1f else (rem.toFloat() / totalSec).coerceIn(0f, 1f)
+                    val displaySec = if (state.phase == StudyPhase.IDLE) config.focusMinutes * 60 else rem
 
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF1D1432), Color(0xFF351E50), Color(0xFF5D2D6E))
+                                )
+                            )
+                            .padding(horizontal = 18.dp, vertical = 20.dp),
+                    ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(180.dp)) {
-                                CircularProgressIndicator(
-                                    progress = { progress },
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = PinkPrimary,
-                                    trackColor = palette.pillPinkBg,
-                                    strokeWidth = 10.dp,
-                                )
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(196.dp)) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val stroke = 9.5.dp.toPx()
+                                    val inset = stroke / 2f
+                                    val arcSize = Size(size.width - stroke, size.height - stroke)
+                                    drawArc(
+                                        color = Color.White.copy(alpha = 0.12f),
+                                        startAngle = 0f,
+                                        sweepAngle = 360f,
+                                        useCenter = false,
+                                        topLeft = Offset(inset, inset),
+                                        size = arcSize,
+                                        style = Stroke(width = stroke),
+                                    )
+                                    drawArc(
+                                        brush = Brush.sweepGradient(
+                                            listOf(Color(0xFFFF8EC4), Color(0xFFA878F5), Color(0xFFFF8EC4))
+                                        ),
+                                        startAngle = -90f,
+                                        sweepAngle = 360f * progress,
+                                        useCenter = false,
+                                        topLeft = Offset(inset, inset),
+                                        size = arcSize,
+                                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                                    )
+                                }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         text = "%02d:%02d".format(displaySec / 60, displaySec % 60),
-                                        fontSize = 32.sp,
+                                        fontSize = 36.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = Color(0xFFFFF5FA),
                                     )
                                     Text(
                                         text = when (state.phase) {
-                                            StudyPhase.FOCUSING -> "专注中 · 休息 ${config.breakMinutes} 分"
+                                            StudyPhase.FOCUSING -> "专注守护中 · 休息 ${config.breakMinutes} 分"
                                             StudyPhase.BREAK -> "课间休息中 · 已放行♪"
                                             StudyPhase.IDLE -> "专注 ${config.focusMinutes} 分 · 休息 ${config.breakMinutes} 分"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = palette.pillPinkFg,
+                                        color = Color(0xFFE4B7DA),
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
@@ -294,14 +335,14 @@ fun StudyScreen(
                                                     store.updateConfig { it.copy(focusMinutes = f, breakMinutes = b) }
                                                 },
                                             shape = RoundedCornerShape(999.dp),
-                                            color = if (active) PinkPrimary else palette.pillPinkBg,
+                                            color = if (active) Color(0xFFEB72A8) else Color.White.copy(alpha = 0.12f),
                                         ) {
                                             Text(
                                                 text = "$f/${b}分",
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (active) Color.White else palette.pillPinkFg,
+                                                color = if (active) Color.White else Color(0xFFF3D7EE),
                                             )
                                         }
                                     }
@@ -335,6 +376,57 @@ fun StudyScreen(
                                 )
                             }
                         }
+                    }
+
+                    // 早八叫醒 & 深夜防熬夜双守护卡
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GuardJewelCard(
+                            title = "☀ 早八叫醒",
+                            timeText = "%02d:%02d".format(lifeCfg.earlyWakeHour, lifeCfg.earlyWakeMinute),
+                            desc = if (lifeCfg.earlyWakeOnlyOnMorningClass) {
+                                "有早课时准点响铃，关应用也必响♪"
+                            } else {
+                                "每天准点爱莉叫醒，点击可改时间"
+                            },
+                            enabled = lifeCfg.earlyWakeEnabled,
+                            onToggle = { on ->
+                                val next = lifePrefs.update { it.copy(earlyWakeEnabled = on) }
+                                LifeGuardPrefs.scheduleAlarms(context, next)
+                                Toast.makeText(
+                                    context,
+                                    if (on) "早八叫醒已开启（%02d:%02d）♪".format(next.earlyWakeHour, next.earlyWakeMinute)
+                                    else "已关闭早八叫醒",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            onClick = { showWakeDialog = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                        GuardJewelCard(
+                            title = "🌙 深夜守护",
+                            timeText = "%02d:%02d".format(lifeCfg.nightGuardHour, lifeCfg.nightGuardMinute),
+                            desc = if (lifeCfg.nightGuardAutoBlock) {
+                                "到点催睡 + 温和拦截娱乐软件"
+                            } else {
+                                "到点桌宠犯困提醒早点休息"
+                            },
+                            enabled = lifeCfg.nightGuardEnabled,
+                            onToggle = { on ->
+                                val next = lifePrefs.update { it.copy(nightGuardEnabled = on) }
+                                LifeGuardPrefs.scheduleAlarms(context, next)
+                                Toast.makeText(
+                                    context,
+                                    if (on) "深夜守护已开启（%02d:%02d）♪".format(next.nightGuardHour, next.nightGuardMinute)
+                                    else "已关闭深夜守护",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            onClick = { showNightDialog = true },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
                     // 课间费曼复述 + 正反馈联动说明卡
@@ -551,6 +643,165 @@ fun StudyScreen(
             onDismiss = { pickerMode = null },
         )
     }
+
+    if (showWakeDialog) {
+        GuardConfigDialog(
+            title = "☀ 早八叫醒设置 ♪",
+            initialTime = "%02d:%02d".format(lifeCfg.earlyWakeHour, lifeCfg.earlyWakeMinute),
+            toggleLabel = "仅当天 09:00 前有早课时响铃",
+            toggleSub = "自动联动「时光课表」判断当天有没有早课",
+            initialToggle = lifeCfg.earlyWakeOnlyOnMorningClass,
+            onDismiss = { showWakeDialog = false },
+            onSave = { h, m, flag ->
+                val next = lifePrefs.update {
+                    it.copy(
+                        earlyWakeEnabled = true,
+                        earlyWakeHour = h,
+                        earlyWakeMinute = m,
+                        earlyWakeOnlyOnMorningClass = flag,
+                    )
+                }
+                LifeGuardPrefs.scheduleAlarms(context, next)
+                showWakeDialog = false
+                Toast.makeText(context, "早八叫醒已设为 %02d:%02d ♪".format(h, m), Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+
+    if (showNightDialog) {
+        GuardConfigDialog(
+            title = "🌙 深夜防熬夜守护 ♪",
+            initialTime = "%02d:%02d".format(lifeCfg.nightGuardHour, lifeCfg.nightGuardMinute),
+            toggleLabel = "催睡后自动温和拦截娱乐软件",
+            toggleSub = "到点先触发桌宠困倦提醒，并自动守护 90 分钟防止报复性熬夜",
+            initialToggle = lifeCfg.nightGuardAutoBlock,
+            onDismiss = { showNightDialog = false },
+            onSave = { h, m, flag ->
+                val next = lifePrefs.update {
+                    it.copy(
+                        nightGuardEnabled = true,
+                        nightGuardHour = h,
+                        nightGuardMinute = m,
+                        nightGuardAutoBlock = flag,
+                    )
+                }
+                LifeGuardPrefs.scheduleAlarms(context, next)
+                showNightDialog = false
+                Toast.makeText(context, "深夜守护已设为 %02d:%02d ♪".format(h, m), Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+}
+
+@Composable
+private fun GuardJewelCard(
+    title: String,
+    timeText: String,
+    desc: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalElysiaPalette.current
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = if (palette.isDark) Color(0xFF281B3E) else palette.cardBg,
+        border = BorderStroke(
+            1.dp,
+            if (enabled) Color(0x66EA74AC) else palette.cardBorder,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Switch(checked = enabled, onCheckedChange = onToggle)
+            }
+            Text(
+                text = timeText,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (enabled) PinkPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = desc,
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 14.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuardConfigDialog(
+    title: String,
+    initialTime: String,
+    toggleLabel: String,
+    toggleSub: String,
+    initialToggle: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (hour: Int, minute: Int, flag: Boolean) -> Unit,
+) {
+    var timeText by remember { mutableStateOf(initialTime) }
+    var flag by remember { mutableStateOf(initialToggle) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = timeText,
+                    onValueChange = { timeText = it; err = null },
+                    label = { Text("触发时间（格式 HH:mm）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(toggleLabel, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(toggleSub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = flag, onCheckedChange = { flag = it })
+                }
+                err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val hm = CampusPrefs.parseHm(timeText)
+                if (hm == null) {
+                    err = "请输入正确时间，例如 07:20 或 23:30"
+                    return@TextButton
+                }
+                onSave(hm.first, hm.second, flag)
+            }) { Text("保存并开启 ♪") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

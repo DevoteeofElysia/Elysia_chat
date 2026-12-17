@@ -6,7 +6,9 @@ import android.content.Intent
 import android.provider.Settings
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.campus.CampusAlarmScheduler
+import io.github.devoteeofelysia.companion.campus.LifeGuardPrefs
 import io.github.devoteeofelysia.companion.reminder.ReminderScheduler
+import io.github.devoteeofelysia.companion.stealth.DormStealthManager
 import io.github.devoteeofelysia.companion.study.StudyMonitorService
 import io.github.devoteeofelysia.companion.work.NotificationScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -29,8 +31,10 @@ class PetBootReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext as? CompanionApp ?: return
 
-        // 1. 恢复系统级精准问候与定时自习
+        // 1. 恢复系统级精准问候、早八/深夜守护、宿舍快捷栏与定时自习
         NotificationScheduler.ensureScheduled(context)
+        LifeGuardPrefs.scheduleAlarms(context, app.container.lifeGuardPrefs.config.value)
+        DormStealthManager.syncNotification(context)
         if (app.container.studyStore.config.value.scheduleEnabled) {
             StudyMonitorService.syncRunning(context)
         }

@@ -22,8 +22,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DdlEntity::class,
         CourseEntity::class,
         FlashcardEntity::class,
+        ExpenseEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class ElysiaDatabase : RoomDatabase() {
@@ -40,6 +41,7 @@ abstract class ElysiaDatabase : RoomDatabase() {
     abstract fun ddlDao(): DdlDao
     abstract fun courseDao(): CourseDao
     abstract fun flashcardDao(): FlashcardDao
+    abstract fun expenseDao(): ExpenseDao
 
     companion object {
         private const val NAME = "elysia.db"
@@ -150,9 +152,25 @@ abstract class ElysiaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `expense_record` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`amount` REAL NOT NULL, " +
+                        "`category` TEXT NOT NULL, " +
+                        "`note` TEXT NOT NULL, " +
+                        "`month_key` TEXT NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_expense_record_month_key` ON `expense_record` (`month_key`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_expense_record_created_at` ON `expense_record` (`created_at`)")
+            }
+        }
+
         fun build(context: Context): ElysiaDatabase =
             Room.databaseBuilder(context, ElysiaDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
     }
 }

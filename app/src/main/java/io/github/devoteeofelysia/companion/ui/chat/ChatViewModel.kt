@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.devoteeofelysia.companion.AppContainer
+import io.github.devoteeofelysia.companion.campus.ExpenseParser
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
 import io.github.devoteeofelysia.companion.data.db.ChatSessionEntity
+import io.github.devoteeofelysia.companion.data.db.ExpenseEntity
 import io.github.devoteeofelysia.companion.data.remote.ChatMessageDto
+import java.time.YearMonth
 import io.github.devoteeofelysia.companion.data.remote.StreamEvent
 import io.github.devoteeofelysia.companion.data.remote.SystemPrompt
 import io.github.devoteeofelysia.companion.data.repo.ChatRepository
@@ -27,6 +30,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class ChatExpenseReceipt(
+    val id: Long,
+    val amount: Double,
+    val category: String,
+    val note: String,
+    val monthSpent: Double,
+    val monthBudget: Double,
+    val dailyAllowance: Double,
+)
+
 data class ChatUiState(
     val messages: List<ChatMessageEntity> = emptyList(),
     val sessions: List<ChatSessionEntity> = emptyList(),
@@ -38,6 +51,7 @@ data class ChatUiState(
     val todayCost: Double = 0.0,
     val dailyBudget: Double = SettingsStore.DEFAULT_BUDGET,
     val model: String = SettingsStore.DEFAULT_MODEL,
+    val latestExpense: ChatExpenseReceipt? = null,
 )
 
 private class ApiFailure(val code: Int, message: String) : Exception(message)
@@ -165,6 +179,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _ui.update { it.copy(hasKey = keyVault.hasKey(), error = null) }
     }
 
+    fun dismissExpenseReceipt() {
+        _ui.update { it.copy(latestExpense = null) }
+    }
+
+    fun undoLatestExpense() {
+        val target = _ui.value.latestExpense ?: return
+        _ui.update { it.copy(latestExpense = null) }
+        viewModelScope.launch {
+            runCatching { container.db.expenseDao().deleteById(target.id) }
+        }
+    }
+
     fun send() {
         val state = _ui.value
         val text = state.input.trim()
@@ -180,6 +206,35 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _ui.update { it.copy(input = "", error = null) }
         val sessionId = state.activeSessionId
         viewModelScope.launch {
+            // 聊天式极简记账：顺口提到花销时自动入账并展示小票
+            ExpenseParser.parse(text)?.let { parsed ->
+                runCatching {
+                    val monthKey = YearMonth.now().toString()
+                    val rowId = container.db.expenseDao().insert(
+                        ExpenseEntity(
+                            amount = parsed.amount,
+                            category = parsed.category,
+                            note = parsed.note,
+                            monthKey = monthKey,
+                        )
+                    )
+                    val total = container.db.expenseDao().monthTotal(monthKey)
+                    val lifeCfg = container.lifeGuardPrefs.config.value
+                    _ui.update {
+                        it.copy(
+                            latestExpense = ChatExpenseReceipt(
+                                id = rowId,
+                                amount = parsed.amount,
+                                category = parsed.category,
+                                note = parsed.note,
+                                monthSpent = total,
+                                monthBudget = lifeCfg.monthlyBudgetYuan,
+                                dailyAllowance = lifeCfg.remainingDailyAllowance(total),
+                            )
+                        )
+                    }
+                }
+            }
             val userMessage = repo.insertUserMessage(text, sessionId = sessionId)
             requestReply(userMessage)
         }

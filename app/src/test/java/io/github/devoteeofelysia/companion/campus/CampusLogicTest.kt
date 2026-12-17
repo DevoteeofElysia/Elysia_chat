@@ -73,4 +73,23 @@ class CampusLogicTest {
         val normal = AlertPolicy(meetingSilentMode = false)
         assertEquals(AlertMode.RING, normal.effectiveMode(AlertMode.RING))
     }
+
+    @Test
+    fun expenseParserDetectsSpendingAndIgnoresQuestions() {
+        val meal = ExpenseParser.parse("刚在食堂吃了顿麻辣香锅花了 26 块")
+        assertNotNull(meal)
+        assertEquals(26.0, meal!!.amount, 0.01)
+        assertEquals("餐饮", meal.category)
+
+        val tea = ExpenseParser.parse("买了一杯瑞幸咖啡15.5元")
+        assertNotNull(tea)
+        assertEquals(15.5, tea!!.amount, 0.01)
+        assertEquals("饮品", tea.category)
+
+        assertNull(ExpenseParser.parse("这个键盘大概要多少钱？"))
+        assertNull(ExpenseParser.parse("我打算买一本 50 块的书"))
+
+        val cfg = LifeGuardConfig(monthlyBudgetYuan = 1500.0)
+        assertEquals(50.0, cfg.remainingDailyAllowance(1000.0, LocalDate.of(2026, 12, 22)), 0.01)
+    }
 }

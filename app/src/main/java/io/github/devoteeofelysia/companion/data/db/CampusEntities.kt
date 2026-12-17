@@ -66,3 +66,18 @@ data class FlashcardEntity(
     @ColumnInfo(name = "interval_days") val intervalDays: Int = 1,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
 )
+
+/** 聊天式极简记账记录（按月汇总、自动算日均余粮）。 */
+@Entity(
+    tableName = "expense_record",
+    indices = [Index("month_key"), Index("created_at")],
+)
+data class ExpenseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val amount: Double,
+    val category: String,
+    val note: String,
+    /** yyyy-MM */
+    @ColumnInfo(name = "month_key") val monthKey: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+)

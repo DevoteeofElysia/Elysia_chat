@@ -1075,7 +1075,7 @@ private fun DdlBottomDock(
             border = BorderStroke(1.dp, palette.cardBorder),
         ) {
             Text(
-                text = if (meetingSilent) "🤫 会议静音已开" else "🔔 提醒方式与保活",
+                text = if (meetingSilent) "☾ 静谧免打扰中" else "🔔 提醒方式与保活",
                 modifier = Modifier.padding(vertical = 11.dp).fillMaxWidth(),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 fontSize = 12.sp,
@@ -1315,7 +1315,7 @@ fun KeepAliveCheckDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("🤫 会议 / 上课免打扰", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("☾ 会议 / 上课静谧模式", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 "开启后全软件所有提醒强制静默，绝不响铃",
                                 fontSize = 11.sp,

@@ -311,7 +311,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                     text = nextBannerText,
                     autoLockEnabled = cfg.classAutoStudyLock,
                     alertChipText = if (alertPolicy.meetingSilentMode) {
-                        "🤫 会议静音"
+                        "☾ 静谧中"
                     } else {
                         AlertMode.shortBadge(alertPolicy.classAlertMode)
                     },
@@ -429,7 +429,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("🤫 会议 / 上课免打扰", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                            Text("☾ 会议 / 上课静谧模式", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 "开启后全软件所有提醒强制静默，绝不响铃",
                                 fontSize = 11.sp,

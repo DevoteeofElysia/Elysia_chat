@@ -29,6 +29,8 @@ object ExactAlarmScheduler {
     const val KIND_CLASS_PRE = "class_pre"
     const val KIND_CLASS_AUTO_STUDY = "class_auto_study"
     const val KIND_STUDY_SCHEDULE = "study_schedule"
+    const val KIND_EARLY_WAKE = "early_wake"
+    const val KIND_NIGHT_GUARD = "night_guard"
 
     fun reqReminder(id: Long): Int = 100_000 + (id % 90_000).toInt()
     fun reqGreeting(type: String): Int = when (type) {
@@ -42,6 +44,8 @@ object ExactAlarmScheduler {
     fun reqClassPre(id: Long): Int = 400_000 + (id % 40_000).toInt()
     fun reqClassAutoStudy(id: Long): Int = 450_000 + (id % 40_000).toInt()
     const val REQ_STUDY_SCHEDULE = 500_001
+    const val REQ_EARLY_WAKE = 500_002
+    const val REQ_NIGHT_GUARD = 500_003
 
     fun canScheduleExactAlarms(context: Context): Boolean {
         val am = context.getSystemService(AlarmManager::class.java) ?: return false
