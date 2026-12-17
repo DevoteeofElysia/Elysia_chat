@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CourseEntity::class,
         FlashcardEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class ElysiaDatabase : RoomDatabase() {
@@ -143,9 +143,16 @@ abstract class ElysiaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `ddl_item` ADD COLUMN `alert_mode` INTEGER NOT NULL DEFAULT 2")
+                db.execSQL("UPDATE `ddl_item` SET `alert_mode` = 3 WHERE `ring_at_due` = 1")
+            }
+        }
+
         fun build(context: Context): ElysiaDatabase =
             Room.databaseBuilder(context, ElysiaDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

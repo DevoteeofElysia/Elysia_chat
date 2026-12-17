@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.campus.AlertMode
 import io.github.devoteeofelysia.companion.campus.CalendarSyncManager
 import io.github.devoteeofelysia.companion.campus.CampusAlarmScheduler
 import io.github.devoteeofelysia.companion.campus.CampusPrefs
@@ -73,6 +74,7 @@ import io.github.devoteeofelysia.companion.campus.PeriodTime
 import io.github.devoteeofelysia.companion.campus.SystemCalendarInfo
 import io.github.devoteeofelysia.companion.data.db.CourseEntity
 import io.github.devoteeofelysia.companion.ui.theme.LocalElysiaPalette
+import androidx.compose.material3.Switch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -135,10 +137,12 @@ fun TimetableScreen(onBack: () -> Unit) {
 
     val courses by courseDao.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val cfg by campusPrefs.config.collectAsStateWithLifecycle()
+    val alertPolicy by app.container.alertPolicy.policy.collectAsStateWithLifecycle()
 
     var viewMode by remember { mutableIntStateOf(0) } // 0=周格, 1=今日
     var showWeekPicker by remember { mutableStateOf(false) }
     var showBellEditor by remember { mutableStateOf(false) }
+    var showAlertSettings by remember { mutableStateOf(false) }
     var showCalendarPicker by remember { mutableStateOf(false) }
     var systemCalendars by remember { mutableStateOf<List<SystemCalendarInfo>>(emptyList()) }
     var editingCourse by remember { mutableStateOf<CourseEntity?>(null) }
@@ -306,7 +310,13 @@ fun TimetableScreen(onBack: () -> Unit) {
                 NextClassRibbon(
                     text = nextBannerText,
                     autoLockEnabled = cfg.classAutoStudyLock,
+                    alertChipText = if (alertPolicy.meetingSilentMode) {
+                        "🤫 会议静音"
+                    } else {
+                        AlertMode.shortBadge(alertPolicy.classAlertMode)
+                    },
                     isDark = isDark,
+                    onAlertChipClick = { showAlertSettings = true },
                     onToggleAutoLock = { next ->
                         campusPrefs.update { it.copy(classAutoStudyLock = next) }
                         rescheduleAllCourses(next)
@@ -407,6 +417,96 @@ fun TimetableScreen(onBack: () -> Unit) {
         )
     }
 
+    if (showAlertSettings) {
+        AlertDialog(
+            onDismissRequest = { showAlertSettings = false },
+            title = { Text("课前提醒方式设置 ♪", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("🤫 会议 / 上课免打扰", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "开启后全软件所有提醒强制静默，绝不响铃",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = alertPolicy.meetingSilentMode,
+                            onCheckedChange = { v ->
+                                app.container.alertPolicy.update { it.copy(meetingSilentMode = v) }
+                            },
+                        )
+                    }
+                    Text("课前提醒方式", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            AlertMode.OFF to "关闭",
+                            AlertMode.SILENT to "静默",
+                            AlertMode.VIBRATE to "震动",
+                            AlertMode.RING to "响铃",
+                        ).forEach { (mode, lb) ->
+                            val selected = alertPolicy.classAlertMode == mode
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        app.container.alertPolicy.update { it.copy(classAlertMode = mode) }
+                                    },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) Color(0xFFEB72A8) else palette.pillPurpleBg,
+                            ) {
+                                Text(
+                                    text = lb,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    textAlign = TextAlign.Center,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else palette.pillPurpleFg,
+                                )
+                            }
+                        }
+                    }
+                    Text("提前提醒时间", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(5, 10, 15, 20).forEach { mins ->
+                            val selected = cfg.preClassReminderMinutes == mins
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        campusPrefs.update { it.copy(preClassReminderMinutes = mins) }
+                                        rescheduleAllCourses(cfg.classAutoStudyLock)
+                                    },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) Color(0xFF9C6DE4) else palette.pillPinkBg,
+                            ) {
+                                Text(
+                                    text = "${mins}分钟",
+                                    modifier = Modifier.padding(vertical = 7.dp),
+                                    textAlign = TextAlign.Center,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else palette.pillPinkFg,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAlertSettings = false }) { Text("完成 ♪") }
+            },
+        )
+    }
+
     if (showBellEditor) {
         BellScheduleEditorDialog(
             currentPeriods = cfg.periods,
@@ -456,8 +556,18 @@ fun TimetableScreen(onBack: () -> Unit) {
                     }
                 }
             },
-            onSave = { entity ->
+            onSave = { entity, syncLeftRail ->
                 showEditor = false
+                if (syncLeftRail) {
+                    campusPrefs.syncPeriodsFromCourse(
+                        startPeriod = entity.startPeriod,
+                        endPeriod = entity.endPeriod,
+                        startHour = entity.startHour,
+                        startMinute = entity.startMinute,
+                        endHour = entity.endHour,
+                        endMinute = entity.endMinute,
+                    )
+                }
                 scope.launch {
                     withContext(Dispatchers.IO) {
                         val id = if (entity.id == 0L) courseDao.insert(entity) else {
@@ -472,7 +582,8 @@ fun TimetableScreen(onBack: () -> Unit) {
                             cfg.classAutoStudyLock,
                         )
                     }
-                    snackbar.showSnackbar("已保存《${entity.name}》，课前 ${cfg.preClassReminderMinutes} 分钟后台精准提醒 ♪")
+                    val alertHint = AlertMode.label(alertPolicy.effectiveMode(alertPolicy.classAlertMode))
+                    snackbar.showSnackbar("已保存《${entity.name}》（左侧时间栏已同步 · 课前提醒：$alertHint）♪")
                 }
             },
         )
@@ -639,7 +750,9 @@ private fun SegmentTab(label: String, selected: Boolean, isDark: Boolean, onClic
 private fun NextClassRibbon(
     text: String,
     autoLockEnabled: Boolean,
+    alertChipText: String,
     isDark: Boolean,
+    onAlertChipClick: () -> Unit,
     onToggleAutoLock: (Boolean) -> Unit,
 ) {
     val bgBrush = if (isDark) {
@@ -654,14 +767,14 @@ private fun NextClassRibbon(
             .clip(RoundedCornerShape(14.dp))
             .background(bgBrush)
             .border(1.dp, Color(0x45E276A8), RoundedCornerShape(14.dp))
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            modifier = Modifier.weight(1f).padding(end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFE95484)))
             Text(
@@ -674,39 +787,58 @@ private fun NextClassRibbon(
             )
         }
 
-        Surface(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .clickable { onToggleAutoLock(!autoLockEnabled) },
-            shape = RoundedCornerShape(999.dp),
-            color = if (isDark) Color(0xFF1F1630) else Color.White,
-            border = BorderStroke(1.dp, if (autoLockEnabled) Color(0x66B578E0) else Color(0x33B09BB8)),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onAlertChipClick),
+                shape = RoundedCornerShape(999.dp),
+                color = if (isDark) Color(0xFF1F1630) else Color.White,
+                border = BorderStroke(1.dp, Color(0x45E276A8)),
             ) {
                 Text(
-                    text = "上课锁",
-                    fontSize = 10.sp,
+                    text = alertChipText,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (autoLockEnabled) {
-                        if (isDark) Color(0xFFE5C4FF) else Color(0xFF7C3D99)
-                    } else Color(0xFF9C84A6),
+                    color = if (isDark) Color(0xFFFFCFE4) else Color(0xFFA6346C),
                 )
-                Box(
-                    modifier = Modifier
-                        .size(width = 22.dp, height = 12.dp)
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(
-                            if (autoLockEnabled) Brush.horizontalGradient(listOf(Color(0xFFEA73A9), Color(0xFFB47AE6)))
-                            else Brush.horizontalGradient(listOf(Color(0xFF8B7B96), Color(0xFF8B7B96)))
-                        )
-                        .padding(1.5.dp),
-                    contentAlignment = if (autoLockEnabled) Alignment.CenterEnd else Alignment.CenterStart,
+            }
+
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { onToggleAutoLock(!autoLockEnabled) },
+                shape = RoundedCornerShape(999.dp),
+                color = if (isDark) Color(0xFF1F1630) else Color.White,
+                border = BorderStroke(1.dp, if (autoLockEnabled) Color(0x66B578E0) else Color(0x33B09BB8)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(Color.White))
+                    Text(
+                        text = "上课锁",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (autoLockEnabled) {
+                            if (isDark) Color(0xFFE5C4FF) else Color(0xFF7C3D99)
+                        } else Color(0xFF9C84A6),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 20.dp, height = 11.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(
+                                if (autoLockEnabled) Brush.horizontalGradient(listOf(Color(0xFFEA73A9), Color(0xFFB47AE6)))
+                                else Brush.horizontalGradient(listOf(Color(0xFF8B7B96), Color(0xFF8B7B96)))
+                            )
+                            .padding(1.5.dp),
+                        contentAlignment = if (autoLockEnabled) Alignment.CenterEnd else Alignment.CenterStart,
+                    ) {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color.White))
+                    }
                 }
             }
         }
@@ -1081,12 +1213,12 @@ private fun BellScheduleEditorDialog(
     onSave: (List<PeriodTime>) -> Unit,
 ) {
     val palette = LocalElysiaPalette.current
-    val startTexts = remember {
+    val startTexts = remember(currentPeriods) {
         mutableStateListOf<String>().apply {
             currentPeriods.forEach { add(it.startLabel()) }
         }
     }
-    val endTexts = remember {
+    val endTexts = remember(currentPeriods) {
         mutableStateListOf<String>().apply {
             currentPeriods.forEach { add(it.endLabel()) }
         }
@@ -1211,7 +1343,7 @@ private fun CourseEditorDialog(
     defaultStartPeriod: Int,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
-    onSave: (CourseEntity) -> Unit,
+    onSave: (CourseEntity, syncLeftRail: Boolean) -> Unit,
 ) {
     val initStartP = initial?.startPeriod ?: defaultStartPeriod.coerceIn(1, 9)
     val initEndP = initial?.endPeriod ?: (defaultStartPeriod + 1).coerceIn(1, 10)
@@ -1234,6 +1366,7 @@ private fun CourseEditorDialog(
             else defEnd.endLabel()
         )
     }
+    var syncLeftRail by remember { mutableStateOf(true) }
     var parity by remember { mutableIntStateOf(initial?.weekParity ?: 0) }
     var colorIdx by remember { mutableIntStateOf(initial?.colorIndex ?: (dow % COURSE_PALETTES.size)) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -1352,6 +1485,15 @@ private fun CourseEditorDialog(
                     )
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("同步更新左侧时间栏（第 $startP–$endP 节）", fontSize = 11.5.sp)
+                    Switch(checked = syncLeftRail, onCheckedChange = { syncLeftRail = it })
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     parityLabels.forEachIndexed { i, lb ->
                         Surface(
@@ -1425,7 +1567,7 @@ private fun CourseEditorDialog(
                     weekParity = parity,
                     colorIndex = colorIdx,
                 )
-                onSave(entity)
+                onSave(entity, syncLeftRail)
             }) { Text("保存 ♪") }
         },
         dismissButton = {

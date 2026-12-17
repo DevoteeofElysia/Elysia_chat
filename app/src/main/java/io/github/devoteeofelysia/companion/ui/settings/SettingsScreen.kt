@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.BuildConfig
 import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.campus.AlertMode
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
 import io.github.devoteeofelysia.companion.exact.ExactAlarmScheduler
 import io.github.devoteeofelysia.companion.notify.CompanionNotifier
@@ -93,6 +94,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = SettingsStore.VOICE_SYSTEM)
     val themeMode by remember { settings.themeMode }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.THEME_SYSTEM)
+    val alertPolicy by app.container.alertPolicy.policy.collectAsStateWithLifecycle()
     val voiceUrl by remember { settings.voiceUrl }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_URL)
     val voiceRef by remember { settings.voiceRef }
@@ -208,6 +210,103 @@ fun SettingsScreen(onBack: () -> Unit) {
                             onClick = { scope.launch { settings.setThemeMode(SettingsStore.THEME_DARK) } },
                             modifier = Modifier.weight(1f),
                         )
+                    }
+                }
+
+                // 0.1 统一提醒方式与会议免打扰（避免开会/上课突然响铃）
+                ElysiaGlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ElysiaIcons.Bell(tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "提醒方式与会议免打扰",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ElysiaPillBadge(
+                            text = if (alertPolicy.meetingSilentMode) "🤫 会议静音中" else "正常提醒",
+                            containerColor = if (alertPolicy.meetingSilentMode) palette.pillTealBg else palette.pillPurpleBg,
+                            contentColor = if (alertPolicy.meetingSilentMode) palette.pillTealFg else palette.pillPurpleFg,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "🤫 会议 / 上课免打扰总闸",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "开启后，全软件日程、课表、早晚安一律静默无声，绝不响铃",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = alertPolicy.meetingSilentMode,
+                            onCheckedChange = { v ->
+                                app.container.alertPolicy.update { it.copy(meetingSilentMode = v) }
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("流光日程默认提醒", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            AlertMode.OFF to "关闭",
+                            AlertMode.SILENT to "静默",
+                            AlertMode.VIBRATE to "震动",
+                            AlertMode.RING to "响铃",
+                        ).forEach { (mode, lb) ->
+                            VoiceOptionPill(
+                                label = lb,
+                                selected = alertPolicy.ddlDefaultMode == mode,
+                                onClick = { app.container.alertPolicy.update { it.copy(ddlDefaultMode = mode) } },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("时光课表课前提醒", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            AlertMode.OFF to "关闭",
+                            AlertMode.SILENT to "静默",
+                            AlertMode.VIBRATE to "震动",
+                            AlertMode.RING to "响铃",
+                        ).forEach { (mode, lb) ->
+                            VoiceOptionPill(
+                                label = lb,
+                                selected = alertPolicy.classAlertMode == mode,
+                                onClick = { app.container.alertPolicy.update { it.copy(classAlertMode = mode) } },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("早晚安陪伴问候", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            AlertMode.OFF to "关闭",
+                            AlertMode.SILENT to "静默",
+                            AlertMode.VIBRATE to "震动横幅",
+                        ).forEach { (mode, lb) ->
+                            VoiceOptionPill(
+                                label = lb,
+                                selected = alertPolicy.greetingAlertMode == mode,
+                                onClick = { app.container.alertPolicy.update { it.copy(greetingAlertMode = mode) } },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
 

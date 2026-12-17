@@ -11,16 +11,20 @@ import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.MainActivity
 import io.github.devoteeofelysia.companion.R
+import io.github.devoteeofelysia.companion.campus.AlertMode
 import io.github.devoteeofelysia.companion.ui.alarm.ReminderAlarmActivity
 
 object CompanionNotifier {
 
     const val CHANNEL_ID = "companion_messages"
+    const val CHANNEL_SILENT_ID = "companion_messages_silent"
     const val REMINDER_CHANNEL_ID = "reminder_notify"
     const val REMINDER_ALARM_CHANNEL_ID = "reminder_alarm"
-    const val CAMPUS_CHANNEL_ID = "campus_alerts"
+    const val CAMPUS_CHANNEL_ID = "campus_alerts_vibrate"
+    const val CAMPUS_SILENT_CHANNEL_ID = "campus_alerts_silent"
     private const val TITLE = "爱莉希雅给你留了句话"
 
     fun ensureChannel(context: Context) {
@@ -35,6 +39,18 @@ object CompanionNotifier {
             enableVibration(true)
         }
         manager.createNotificationChannel(channel)
+
+        val silentCompanion = NotificationChannel(
+            CHANNEL_SILENT_ID,
+            "陪伴消息（静默无声）",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "会议/静音模式下的陪伴问候，无铃声无震动"
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
+            setSound(null, null)
+            enableVibration(false)
+        }
+        manager.createNotificationChannel(silentCompanion)
 
         val reminder = NotificationChannel(
             REMINDER_CHANNEL_ID,
@@ -61,15 +77,28 @@ object CompanionNotifier {
 
         val campus = NotificationChannel(
             CAMPUS_CHANNEL_ID,
-            "学业课表与 DDL 提醒",
+            "流光日程与课表（震动横幅）",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "课前 10 分钟与 DDL 截止前 24h/3h 爱莉仿短信提醒"
+            description = "课前与日程倒计时顶部横幅，仅轻震动不放铃声"
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(null, null)
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 180, 110, 180)
+            vibrationPattern = longArrayOf(0, 160, 100, 160)
         }
         manager.createNotificationChannel(campus)
+
+        val campusSilent = NotificationChannel(
+            CAMPUS_SILENT_CHANNEL_ID,
+            "流光日程与课表（静默无声）",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "开会/上课安全提醒，无声无震动"
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(null, null)
+            enableVibration(false)
+        }
+        manager.createNotificationChannel(campusSilent)
     }
 
     fun hasPermission(context: Context): Boolean =
@@ -78,6 +107,11 @@ object CompanionNotifier {
 
     fun show(context: Context, text: String) {
         if (!hasPermission(context)) return
+        ensureChannel(context)
+        val policy = (context.applicationContext as? CompanionApp)?.container?.alertPolicy?.policy?.value
+        val effective = policy?.effectiveMode(policy.greetingAlertMode) ?: AlertMode.VIBRATE
+        if (effective == AlertMode.OFF) return
+        val silent = effective == AlertMode.SILENT
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -89,14 +123,14 @@ object CompanionNotifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, if (silent) CHANNEL_SILENT_ID else CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_elysia)
             .setContentTitle(TITLE)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            // 锁屏只显示标题，正文隐藏
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (silent) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(silent)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pending)
@@ -162,15 +196,17 @@ object CompanionNotifier {
         NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     }
 
-    /** 学业提醒（DDL 倒计时 / 课前 10 分钟）：仿短信高优先级顶部横幅。 */
+    /** 学业提醒（流光日程 / 课前提醒）：按用户选定的提醒方式发送静默通知或震动横幅，绝不误放铃声。 */
     fun showCampusBanner(
         context: Context,
         notificationId: Int,
         title: String,
         body: String,
+        alertMode: Int = AlertMode.VIBRATE,
     ) {
-        if (!hasPermission(context)) return
+        if (!hasPermission(context) || alertMode == AlertMode.OFF) return
         ensureChannel(context)
+        val silent = alertMode == AlertMode.SILENT
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -182,13 +218,17 @@ object CompanionNotifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val notification = NotificationCompat.Builder(context, CAMPUS_CHANNEL_ID)
+        val notification = NotificationCompat.Builder(
+            context,
+            if (silent) CAMPUS_SILENT_CHANNEL_ID else CAMPUS_CHANNEL_ID,
+        )
             .setSmallIcon(R.drawable.ic_stat_elysia)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (silent) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(silent)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pending)

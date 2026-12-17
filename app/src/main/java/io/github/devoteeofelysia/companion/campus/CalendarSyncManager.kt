@@ -239,6 +239,8 @@ object CalendarSyncManager {
             val (sp, ep) = CampusPrefs.matchPeriodRange(
                 slot.startH, slot.startM, slot.endH, slot.endM, activePeriods
             )
+            // 把日历里真实的上下课时钟同步写回左侧节次时间栏，确保任何学校的作息都精准一致
+            campusPrefs.syncPeriodsFromCourse(sp, ep, slot.startH, slot.startM, slot.endH, slot.endM)
             val id = courseDao.insert(
                 CourseEntity(
                     name = slot.name,

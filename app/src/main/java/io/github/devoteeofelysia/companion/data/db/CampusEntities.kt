@@ -22,6 +22,8 @@ data class DdlEntity(
     @ColumnInfo(name = "reminded_24h") val reminded24h: Boolean = false,
     @ColumnInfo(name = "reminded_3h") val reminded3h: Boolean = false,
     @ColumnInfo(name = "ring_at_due", defaultValue = "0") val ringAtDue: Boolean = false,
+    /** 0=关闭, 1=静默通知, 2=震动横幅, 3=到点响铃 */
+    @ColumnInfo(name = "alert_mode", defaultValue = "2") val alertMode: Int = 2,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
 )
 

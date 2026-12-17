@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.campus.AlertMode
 import io.github.devoteeofelysia.companion.campus.CalendarSyncManager
 import io.github.devoteeofelysia.companion.campus.CampusAlarmScheduler
 import io.github.devoteeofelysia.companion.data.db.DdlEntity
@@ -103,6 +104,7 @@ fun DdlScreen(onBack: () -> Unit) {
 
     val allDdls by ddlDao.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val campusCfg by campusPrefs.config.collectAsStateWithLifecycle()
+    val alertPolicy by app.container.alertPolicy.policy.collectAsStateWithLifecycle()
 
     var hasCalPerm by remember { mutableStateOf(CalendarSyncManager.hasPermissions(context)) }
     var filterMode by remember { mutableIntStateOf(0) } // 0=待办, 1=日历同步, 2=已完成
@@ -236,6 +238,7 @@ fun DdlScreen(onBack: () -> Unit) {
             },
             bottomBar = {
                 DdlBottomDock(
+                    meetingSilent = alertPolicy.meetingSilentMode,
                     onImportCalendar = { triggerCalendarImport() },
                     onOpenKeepAlive = { showKeepAliveDialog = true },
                 )
@@ -359,6 +362,7 @@ fun DdlScreen(onBack: () -> Unit) {
         DdlEditorDialog(
             initial = editingDdl,
             defaultSyncCalendar = campusCfg.autoSyncCalendar && hasCalPerm,
+            defaultAlertMode = alertPolicy.ddlDefaultMode,
             hasCalPerm = hasCalPerm,
             onDismiss = { showEditor = false },
             onDelete = editingDdl?.let { target ->
@@ -367,7 +371,7 @@ fun DdlScreen(onBack: () -> Unit) {
                     deleteDdl(target)
                 }
             },
-            onSave = { title, course, dueAtMillis, syncToCal, ringAtDue ->
+            onSave = { title, course, dueAtMillis, syncToCal, alertMode ->
                 showEditor = false
                 scope.launch {
                     val savedMsg = withContext(Dispatchers.IO) {
@@ -377,7 +381,8 @@ fun DdlScreen(onBack: () -> Unit) {
                             dueAt = dueAtMillis,
                             reminded24h = false,
                             reminded3h = false,
-                            ringAtDue = ringAtDue,
+                            ringAtDue = alertMode == AlertMode.RING,
+                            alertMode = alertMode,
                         )
                         val rowId = if (base.id == 0L) ddlDao.insert(base) else {
                             ddlDao.update(base)
@@ -392,11 +397,11 @@ fun DdlScreen(onBack: () -> Unit) {
                             }
                         }
                         CampusAlarmScheduler.scheduleDdl(context, saved)
-                        val ringSuffix = if (ringAtDue) " + 到点全屏响铃" else ""
+                        val modeStr = AlertMode.label(alertPolicy.effectiveMode(alertMode))
                         if (saved.calendarEventId != null) {
-                            "已保存《$title》并同步到手机日历$ringSuffix ♪"
+                            "已保存《$title》（$modeStr · 已同步手机日历）♪"
                         } else {
-                            "已保存《$title》（提前 24h / 3h 提醒$ringSuffix）♪"
+                            "已保存《$title》（提醒方式：$modeStr）♪"
                         }
                     }
                     snackbar.showSnackbar(savedMsg)
@@ -967,8 +972,12 @@ private fun TimelineDdlRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (item.ringAtDue && !item.done) {
-                            MiniBadge("🔔 响铃", Color(0x22B46CE6), Color(0xFF6B2CA0))
+                        if (!item.done) {
+                            when (item.alertMode) {
+                                AlertMode.OFF -> MiniBadge("🔇 不提醒", Color(0x20888888), Color(0xFF7B7380))
+                                AlertMode.SILENT -> MiniBadge("🔕 静默", Color(0x205A9BE0), Color(0xFF2B67A8))
+                                AlertMode.RING -> MiniBadge("🔔 响铃", Color(0x22B46CE6), Color(0xFF6B2CA0))
+                            }
                         }
                         if (isUrgent) {
                             MiniBadge(
@@ -1026,6 +1035,7 @@ private fun MiniBadge(text: String, bg: Color, fg: Color) {
 
 @Composable
 private fun DdlBottomDock(
+    meetingSilent: Boolean,
     onImportCalendar: () -> Unit,
     onOpenKeepAlive: () -> Unit,
 ) {
@@ -1061,16 +1071,20 @@ private fun DdlBottomDock(
                 .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onOpenKeepAlive),
             shape = RoundedCornerShape(14.dp),
-            color = palette.cardBg,
+            color = if (meetingSilent) palette.pillTealBg else palette.cardBg,
             border = BorderStroke(1.dp, palette.cardBorder),
         ) {
             Text(
-                text = "🔔 后台精准保活自检",
+                text = if (meetingSilent) "🤫 会议静音已开" else "🔔 提醒方式与保活",
                 modifier = Modifier.padding(vertical = 11.dp).fillMaxWidth(),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (palette.isDark) palette.pillPurpleFg else Color(0xFF6B3B73),
+                color = when {
+                    meetingSilent -> palette.pillTealFg
+                    palette.isDark -> palette.pillPurpleFg
+                    else -> Color(0xFF6B3B73)
+                },
             )
         }
     }
@@ -1080,10 +1094,11 @@ private fun DdlBottomDock(
 private fun DdlEditorDialog(
     initial: DdlEntity?,
     defaultSyncCalendar: Boolean,
+    defaultAlertMode: Int,
     hasCalPerm: Boolean,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
-    onSave: (title: String, course: String, dueAtMillis: Long, syncToCal: Boolean, ringAtDue: Boolean) -> Unit,
+    onSave: (title: String, course: String, dueAtMillis: Long, syncToCal: Boolean, alertMode: Int) -> Unit,
 ) {
     val initZdt = remember(initial) {
         if (initial != null) {
@@ -1098,7 +1113,11 @@ private fun DdlEditorDialog(
     var dateText by remember { mutableStateOf(initZdt.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)) }
     var timeText by remember { mutableStateOf("%02d:%02d".format(initZdt.hour, initZdt.minute)) }
     var syncCal by remember { mutableStateOf(defaultSyncCalendar) }
-    var ringAtDue by remember { mutableStateOf(initial?.ringAtDue ?: false) }
+    var alertMode by remember {
+        mutableIntStateOf(
+            initial?.let { if (it.ringAtDue) AlertMode.RING else it.alertMode } ?: defaultAlertMode
+        )
+    }
     var err by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -1175,22 +1194,44 @@ private fun DdlEditorDialog(
                         onCheckedChange = { syncCal = it },
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("到期全屏响铃闹钟", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "到点弹出闹铃页并响铃 30 秒（关应用也准时）",
-                            fontSize = 11.sp,
-                            color = Color(0xFF8A6994),
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("本条日程提醒方式", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(
+                            AlertMode.OFF to "🔇 关",
+                            AlertMode.SILENT to "🔕 静默",
+                            AlertMode.VIBRATE to "📳 震动",
+                            AlertMode.RING to "🔔 响铃",
+                        ).forEach { (mode, lb) ->
+                            val selected = alertMode == mode
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { alertMode = mode },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) Color(0xFFEB72A8) else Color(0x20B57AE6),
+                            ) {
+                                Text(
+                                    text = lb,
+                                    modifier = Modifier.padding(vertical = 7.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
                     }
-                    Switch(
-                        checked = ringAtDue,
-                        onCheckedChange = { ringAtDue = it },
+                    Text(
+                        text = when (alertMode) {
+                            AlertMode.OFF -> "完全不发通知，仅在日程列表与日历中查看"
+                            AlertMode.SILENT -> "开会/上课安全：静默通知栏，绝不响铃也不震动"
+                            AlertMode.VIBRATE -> "提前 24h/3h 轻震动横幅提醒，不放铃声"
+                            else -> "提前 24h/3h 横幅 + 到点全屏响铃 30 秒（会议静音下自动静默）"
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 err?.let {
@@ -1217,7 +1258,7 @@ private fun DdlEditorDialog(
                     .atZone(ZoneId.systemDefault())
                     .toInstant()
                     .toEpochMilli()
-                onSave(t, course.trim(), dueMillis, syncCal, ringAtDue)
+                onSave(t, course.trim(), dueMillis, syncCal, alertMode)
             }) { Text("保存 ♪") }
         },
         dismissButton = {
@@ -1253,20 +1294,64 @@ private fun QuickDatePreset(label: String, onClick: () -> Unit) {
 @Composable
 fun KeepAliveCheckDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val app = context.applicationContext as CompanionApp
+    val alertPolicy by app.container.alertPolicy.policy.collectAsStateWithLifecycle()
     val exactOk = ExactAlarmScheduler.canScheduleExactAlarms(context)
     val batteryOk = ExactAlarmScheduler.isIgnoringBatteryOptimizations(context)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("后台精准唤醒自检 ♪", fontWeight = FontWeight.Bold) },
+        title = { Text("提醒方式与后台保活 ♪", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "闹钟、早晚安问候、DDL 和课前提醒均已升级为系统级 AlarmManager，关闭应用与锁屏后也能准点触达。",
-                    fontSize = 12.5.sp,
-                    color = Color(0xFF5D4268),
-                    lineHeight = 18.sp,
-                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (alertPolicy.meetingSilentMode) Color(0x1E26B385) else Color(0x16EB72A8),
+                    border = BorderStroke(1.dp, Color(0x38D472A2)),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("🤫 会议 / 上课免打扰", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "开启后全软件所有提醒强制静默，绝不响铃",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = alertPolicy.meetingSilentMode,
+                            onCheckedChange = { v ->
+                                app.container.alertPolicy.update { it.copy(meetingSilentMode = v) }
+                            },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("截止前 24 小时预告", fontSize = 12.5.sp)
+                    Switch(
+                        checked = alertPolicy.ddlRemind24h,
+                        onCheckedChange = { v -> app.container.alertPolicy.update { it.copy(ddlRemind24h = v) } },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("截止前 3 小时冲刺提醒", fontSize = 12.5.sp)
+                    Switch(
+                        checked = alertPolicy.ddlRemind3h,
+                        onCheckedChange = { v -> app.container.alertPolicy.update { it.copy(ddlRemind3h = v) } },
+                    )
+                }
                 StatusActionRow(
                     title = "1. 系统精准闹钟权限",
                     ok = exactOk,
@@ -1280,11 +1365,6 @@ fun KeepAliveCheckDialog(onDismiss: () -> Unit) {
                     okText = "已放行",
                     actionText = "一键放行",
                     onClick = { ExactAlarmScheduler.openBatteryOptimizationSettings(context) },
-                )
-                Text(
-                    text = "提示：若手机系统自带“自启动管理”，建议把爱莉希雅加入允许自启动列表，重启后也能自动续上所有闹钟。",
-                    fontSize = 11.sp,
-                    color = Color(0xFF8B6D96),
                 )
             }
         },

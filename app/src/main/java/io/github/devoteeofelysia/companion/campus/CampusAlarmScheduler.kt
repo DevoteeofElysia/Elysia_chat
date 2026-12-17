@@ -18,7 +18,7 @@ object CampusAlarmScheduler {
 
     fun scheduleDdl(context: Context, ddl: DdlEntity) {
         cancelDdl(context, ddl.id)
-        if (ddl.done) return
+        if (ddl.done || ddl.alertMode == AlertMode.OFF) return
         val now = System.currentTimeMillis()
         val at24h = ddl.dueAt - 24L * 3_600_000L
         val at3h = ddl.dueAt - 3L * 3_600_000L
@@ -49,7 +49,7 @@ object CampusAlarmScheduler {
                 intent,
             )
         }
-        if (ddl.ringAtDue && ddl.dueAt > now + 5_000L) {
+        if ((ddl.ringAtDue || ddl.alertMode == AlertMode.RING) && ddl.dueAt > now + 5_000L) {
             val ringIntent = ExactAlarmScheduler.buildReceiverIntent(
                 context,
                 ExactAlarmScheduler.KIND_DDL_DUE_RING,

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.campus.AlertMode
 import io.github.devoteeofelysia.companion.campus.CampusAlarmScheduler
 import io.github.devoteeofelysia.companion.notify.CompanionNotifier
 import io.github.devoteeofelysia.companion.notify.NotificationRunner
@@ -69,16 +70,19 @@ class ExactAlarmReceiver : BroadcastReceiver() {
             runCatching { ReminderEngine(app.container).compose(reminder) }.getOrNull()
         } ?: "${reminder.title}的时间到啦，别忘了哦♪"
 
+        val policy = app.container.alertPolicy.policy.value
+        val allowRing = reminder.ring && !policy.meetingSilentMode
+
         if (reminder.notify) {
             CompanionNotifier.showReminder(
                 context = context,
                 notificationId = reminder.id.toInt(),
                 eventTitle = reminder.title,
                 text = text,
-                ring = reminder.ring,
+                ring = allowRing,
             )
         }
-        if (reminder.ring) {
+        if (allowRing) {
             ReminderRinger.ring(context, seconds = 30)
         }
 
@@ -108,8 +112,14 @@ class ExactAlarmReceiver : BroadcastReceiver() {
         if (isThreeHour && ddl.reminded3h) return
         if (!isThreeHour && ddl.reminded24h) return
 
+        val policy = app.container.alertPolicy.policy.value
+        if (isThreeHour && !policy.ddlRemind3h) return
+        if (!isThreeHour && !policy.ddlRemind24h) return
+        val effective = policy.effectiveMode(ddl.alertMode)
+        if (effective == AlertMode.OFF) return
+
         val title = if (isThreeHour) {
-            "爱莉希雅 · DDL 仅剩 3 小时！"
+            "爱莉希雅 · 日程仅剩 3 小时！"
         } else {
             "爱莉希雅 · 明天截止提醒 ♪"
         }
@@ -120,11 +130,14 @@ class ExactAlarmReceiver : BroadcastReceiver() {
             "${coursePrefix}《${ddl.title}》距离截止还有 24 小时哦，趁现在不慌不忙把它拿下吧♪"
         }
 
+        // 提前 24h / 3h 预告最多走到震动横幅，绝不在提前预告阶段突然响铃
+        val bannerMode = if (effective == AlertMode.RING) AlertMode.VIBRATE else effective
         CompanionNotifier.showCampusBanner(
             context = context,
             notificationId = (if (isThreeHour) 35_000 else 30_000) + (ddl.id % 4_000).toInt(),
             title = title,
             body = body,
+            alertMode = bannerMode,
         )
         dao.update(
             if (isThreeHour) ddl.copy(reminded3h = true) else ddl.copy(reminded24h = true)
@@ -135,17 +148,34 @@ class ExactAlarmReceiver : BroadcastReceiver() {
         if (id <= 0L) return
         val dao = app.container.db.ddlDao()
         val ddl = dao.byId(id) ?: return
-        if (ddl.done || !ddl.ringAtDue) return
+        if (ddl.done) return
+
+        val policy = app.container.alertPolicy.policy.value
+        val requested = if (ddl.ringAtDue || ddl.alertMode == AlertMode.RING) AlertMode.RING else ddl.alertMode
+        val effective = policy.effectiveMode(requested)
+        if (effective == AlertMode.OFF) return
 
         val coursePrefix = if (ddl.course.isNotBlank()) "「${ddl.course}」" else ""
-        CompanionNotifier.showReminder(
-            context = context,
-            notificationId = 38_000 + (ddl.id % 1_900).toInt(),
-            eventTitle = "流光日程到点啦 · ${ddl.title}",
-            text = "${coursePrefix}《${ddl.title}》到约定时间啦，爱莉准时来叫你哦♪",
-            ring = true,
-        )
-        ReminderRinger.ring(context, seconds = 30)
+        val body = "${coursePrefix}《${ddl.title}》到约定时间啦，爱莉准时来叫你哦♪"
+        if (effective == AlertMode.RING) {
+            CompanionNotifier.showReminder(
+                context = context,
+                notificationId = 38_000 + (ddl.id % 1_900).toInt(),
+                eventTitle = "流光日程到点啦 · ${ddl.title}",
+                text = body,
+                ring = true,
+            )
+            ReminderRinger.ring(context, seconds = 30)
+        } else {
+            // 会议静音模式下自动降级为静默/震动横幅，绝不突然响铃
+            CompanionNotifier.showCampusBanner(
+                context = context,
+                notificationId = 38_000 + (ddl.id % 1_900).toInt(),
+                title = "流光日程到点啦 · ${ddl.title}",
+                body = body,
+                alertMode = effective,
+            )
+        }
     }
 
     private suspend fun handleClassPre(context: Context, app: CompanionApp, id: Long) {
@@ -153,21 +183,37 @@ class ExactAlarmReceiver : BroadcastReceiver() {
         val dao = app.container.db.courseDao()
         val course = dao.byId(id) ?: return
         val cfg = app.container.campusPrefs.config.value
+        val policy = app.container.alertPolicy.policy.value
+        val effective = policy.effectiveMode(policy.classAlertMode)
 
         val matchesWeek = when (course.weekParity) {
             1 -> cfg.isOddWeek()
             2 -> !cfg.isOddWeek()
             else -> true
         }
-        if (matchesWeek) {
+        if (matchesWeek && effective != AlertMode.OFF) {
             val loc = if (course.location.isNotBlank()) " @${course.location}" else ""
             val timeStr = "%02d:%02d".format(course.startHour, course.startMinute)
-            CompanionNotifier.showCampusBanner(
-                context = context,
-                notificationId = 40_000 + (course.id % 4_000).toInt(),
-                title = "爱莉希雅 · ${cfg.preClassReminderMinutes} 分钟后上课 ♪",
-                body = "下一节是「${course.name}」$loc（$timeStr 开始），带上水杯和好心情出发吧～",
-            )
+            val title = "爱莉希雅 · ${cfg.preClassReminderMinutes} 分钟后上课 ♪"
+            val body = "下一节是「${course.name}」$loc（$timeStr 开始），带上水杯和好心情出发吧～"
+            if (effective == AlertMode.RING) {
+                CompanionNotifier.showReminder(
+                    context = context,
+                    notificationId = 40_000 + (course.id % 4_000).toInt(),
+                    eventTitle = title,
+                    text = body,
+                    ring = true,
+                )
+                ReminderRinger.ring(context, seconds = 15)
+            } else {
+                CompanionNotifier.showCampusBanner(
+                    context = context,
+                    notificationId = 40_000 + (course.id % 4_000).toInt(),
+                    title = title,
+                    body = body,
+                    alertMode = effective,
+                )
+            }
         }
         // 自动重排下周同一节
         CampusAlarmScheduler.scheduleCourse(context, course, cfg.preClassReminderMinutes, cfg.classAutoStudyLock)

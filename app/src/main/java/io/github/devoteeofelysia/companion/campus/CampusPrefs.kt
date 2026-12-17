@@ -82,6 +82,51 @@ class CampusPrefs(context: Context) {
         update { it.copy(periods = periods) }
     }
 
+    /**
+     * 当用户在课表里自定义了某门课的起止时钟时，自动同步更新左侧对应节次的时间栏，
+     * 保证左侧标尺与用户自定义的时间严格一致。
+     */
+    fun syncPeriodsFromCourse(
+        startPeriod: Int,
+        endPeriod: Int,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+    ) {
+        val sp = startPeriod.coerceIn(1, 10)
+        val ep = endPeriod.coerceIn(sp, 10)
+        val startMin = startHour * 60 + startMinute
+        val endMin = endHour * 60 + endMinute
+        if (endMin <= startMin) return
+
+        val next = _config.value.periods.toMutableList()
+        if (next.size != 10) return
+
+        val count = ep - sp + 1
+        if (count == 1) {
+            next[sp - 1] = PeriodTime(sp, startHour, startMinute, endHour, endMinute)
+        } else {
+            // 多节连堂：按每节间留 10 分钟课间（若总时长较短则自动缩减课间）均匀拆分到每一节
+            val totalSpan = endMin - startMin
+            val breakMin = if (totalSpan >= count * 35 + (count - 1) * 10) 10 else 5
+            val classSpan = ((totalSpan - breakMin * (count - 1)) / count).coerceAtLeast(15)
+            for (i in 0 until count) {
+                val pIdx = sp - 1 + i
+                val pStart = if (i == 0) startMin else startMin + i * (classSpan + breakMin)
+                val pEnd = if (i == count - 1) endMin else (pStart + classSpan).coerceAtMost(endMin)
+                next[pIdx] = PeriodTime(
+                    period = pIdx + 1,
+                    startHour = (pStart / 60).coerceIn(0, 23),
+                    startMinute = (pStart % 60).coerceIn(0, 59),
+                    endHour = (pEnd / 60).coerceIn(0, 23),
+                    endMinute = (pEnd % 60).coerceIn(0, 59),
+                )
+            }
+        }
+        setPeriods(next)
+    }
+
     fun setCurrentWeek(weekNumber: Int) {
         val clamped = weekNumber.coerceIn(1, 25)
         val monday = LocalDate.now().with(DayOfWeek.MONDAY)

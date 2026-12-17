@@ -1,6 +1,7 @@
 package io.github.devoteeofelysia.companion
 
 import android.content.Context
+import io.github.devoteeofelysia.companion.campus.AlertPolicyStore
 import io.github.devoteeofelysia.companion.campus.CampusPrefs
 import io.github.devoteeofelysia.companion.data.backup.BackupManager
 import io.github.devoteeofelysia.companion.data.db.ElysiaDatabase
@@ -30,6 +31,7 @@ class AppContainer(context: Context) {
     val petStore: PetStore by lazy { PetStore(appContext) }
     val studyStore: StudyStore by lazy { StudyStore(appContext) }
     val campusPrefs: CampusPrefs by lazy { CampusPrefs(appContext) }
+    val alertPolicy: AlertPolicyStore by lazy { AlertPolicyStore(appContext) }
     val keyVault: KeyVault by lazy { KeyVault(appContext) }
     val client: DeepSeekClient by lazy { DeepSeekClient { keyVault.load() } }
     val windowManager: WindowManager by lazy { WindowManager(db.summaryWindowDao()) }

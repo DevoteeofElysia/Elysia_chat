@@ -62,4 +62,15 @@ class CampusLogicTest {
         val cfg = CampusConfig(semesterStartEpochDay = LocalDate.of(2026, 9, 7).toEpochDay())
         assertTrue(cfg.currentWeek(LocalDate.of(2026, 9, 14)) == 2)
     }
+
+    @Test
+    fun meetingSilentModeDowngradesRingToSilent() {
+        val meetingOn = AlertPolicy(meetingSilentMode = true)
+        assertEquals(AlertMode.SILENT, meetingOn.effectiveMode(AlertMode.RING))
+        assertEquals(AlertMode.SILENT, meetingOn.effectiveMode(AlertMode.VIBRATE))
+        assertEquals(AlertMode.OFF, meetingOn.effectiveMode(AlertMode.OFF))
+
+        val normal = AlertPolicy(meetingSilentMode = false)
+        assertEquals(AlertMode.RING, normal.effectiveMode(AlertMode.RING))
+    }
 }
