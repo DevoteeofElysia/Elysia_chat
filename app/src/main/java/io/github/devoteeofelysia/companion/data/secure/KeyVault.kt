@@ -41,6 +41,10 @@ class KeyVault(context: Context) {
 
     fun hasMiniMaxKey(): Boolean = !loadMiniMaxKey().isNullOrBlank()
 
+    fun clearMiniMaxKey() {
+        prefs.edit().remove(KEY_MINIMAX_CIPHER).apply()
+    }
+
     private fun saveSecret(prefKey: String, value: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())

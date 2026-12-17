@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -119,57 +120,7 @@ fun PetSettingsSection() {
 
         Spacer(Modifier.height(10.dp))
 
-        // 好感度 & 心情值状态栏
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = Color.Transparent,
-            border = BorderStroke(1.dp, palette.cardBorder),
-        ) {
-            Row(
-                modifier = Modifier
-                    .background(Brush.linearGradient(listOf(palette.pillPinkBg, palette.pillPurpleBg)))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = "♥ 羁绊 Lv.${petState.level} · ${petState.levelTitle}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    val progressText = if (petState.level < 5) {
-                        "好感度 ${petState.affection} / ${petState.nextLevelThreshold}"
-                    } else {
-                        "好感度 ${petState.affection} · 已满级♪"
-                    }
-                    Text(
-                        text = progressText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "心情 ${petState.mood}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.pillPinkFg,
-                    )
-                    Text(
-                        text = petState.moodLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // 总开关
+        // 总开关（关闭时自动折叠以下所有桌宠子项，保持设置页清爽）
         PetSwitchRow(
             title = "开启手机悬浮桌宠",
             subtitle = if (hasOverlayPerm) "悬浮窗权限已就绪，长按爱莉可唤出快捷面板" else "需先授予「显示在其他应用上层」权限",
@@ -185,15 +136,67 @@ fun PetSettingsSection() {
             },
         )
 
-        if (!hasOverlayPerm) {
-            Spacer(Modifier.height(8.dp))
-            ElysiaGradientPillButton(
-                text = "前往授予悬浮窗权限",
-                onClick = openOverlayPerm,
-                horizontalPadding = 16.dp,
-                verticalPadding = 8.dp,
-            )
-        }
+        AnimatedVisibility(visible = config.enabled) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(10.dp))
+
+                // 好感度 & 心情值状态栏
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, palette.cardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .background(Brush.linearGradient(listOf(palette.pillPinkBg, palette.pillPurpleBg)))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = "♥ 羁绊 Lv.${petState.level} · ${petState.levelTitle}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            val progressText = if (petState.level < 5) {
+                                "好感度 ${petState.affection} / ${petState.nextLevelThreshold}"
+                            } else {
+                                "好感度 ${petState.affection} · 已满级♪"
+                            }
+                            Text(
+                                text = progressText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "心情 ${petState.mood}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.pillPinkFg,
+                            )
+                            Text(
+                                text = petState.moodLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                if (!hasOverlayPerm) {
+                    Spacer(Modifier.height(8.dp))
+                    ElysiaGradientPillButton(
+                        text = "前往授予悬浮窗权限",
+                        onClick = openOverlayPerm,
+                        horizontalPadding = 16.dp,
+                        verticalPadding = 8.dp,
+                    )
+                }
 
         Spacer(Modifier.height(6.dp))
         HorizontalDivider(color = palette.topBarBorder)
@@ -283,6 +286,8 @@ fun PetSettingsSection() {
             }
             PetFeatureChip("聊天 / 提醒联动", config.appEventLinkEnabled) {
                 petStore.updateConfig { it.copy(appEventLinkEnabled = !it.appEventLinkEnabled) }
+            }
+        }
             }
         }
     }

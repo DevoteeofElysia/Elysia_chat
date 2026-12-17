@@ -420,6 +420,7 @@ private fun DdlTopBar(
     onSyncChipClick: () -> Unit,
     onAddClick: () -> Unit,
 ) {
+    val palette = LocalElysiaPalette.current
     val month = LocalDate.now().monthValue
     Row(
         modifier = Modifier
@@ -437,7 +438,7 @@ private fun DdlTopBar(
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("←", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6E3F7A))
+                Text("←", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = palette.iconChipTint)
             }
             Spacer(Modifier.width(4.dp))
             Column {
@@ -445,12 +446,12 @@ private fun DdlTopBar(
                     text = "流光日程 ♪",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFF2D1835),
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
                     text = "${month}月 · 剩余 $pendingCount 项未完成",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF846090),
+                    color = palette.subtitleColor,
                 )
             }
         }
@@ -741,11 +742,12 @@ private fun WeekCalendarStrip(
         }
     }
 
+    val palette = LocalElysiaPalette.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = Color.White.copy(alpha = 0.85f),
-        border = BorderStroke(1.dp, Color(0x2AE0729E)),
+        color = palette.cardBg,
+        border = BorderStroke(1.dp, palette.cardBorder),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
@@ -775,7 +777,7 @@ private fun WeekCalendarStrip(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    val fg = if (isToday || isSelected) Color.White else Color(0xFF3A2142)
+                    val fg = if (isToday || isSelected) Color.White else MaterialTheme.colorScheme.onSurface
                     Text(
                         text = labels[idx],
                         fontSize = 10.sp,
@@ -866,6 +868,7 @@ private fun TimelineDdlRow(
         else -> Color(0xFF56A5EA)
     }
 
+    val palette = LocalElysiaPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -879,12 +882,12 @@ private fun TimelineDdlRow(
                 text = dateStr,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = if (item.done) Color(0xFF9D89A8) else Color(0xFF3E2448),
+                color = if (item.done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onBackground,
             )
             Text(
                 text = weekStr,
                 fontSize = 10.sp,
-                color = Color(0xFF8E6E99),
+                color = palette.subtitleColor,
             )
         }
 
@@ -926,13 +929,14 @@ private fun TimelineDdlRow(
                 .clickable(onClick = onClick),
             shape = RoundedCornerShape(15.dp),
             color = when {
-                item.done -> Color.White.copy(alpha = 0.65f)
+                item.done -> palette.cardBg.copy(alpha = 0.6f)
+                isUrgent && palette.isDark -> Color(0xFF3B1E38)
                 isUrgent -> Color(0xFFFDF2F6)
-                else -> Color.White.copy(alpha = 0.92f)
+                else -> palette.cardBg
             },
             border = BorderStroke(
                 1.dp,
-                if (isUrgent) Color(0x55E5587D) else Color(0x28E0729E),
+                if (isUrgent) Color(0x55E5587D) else palette.cardBorder,
             ),
         ) {
             Row(
@@ -945,7 +949,7 @@ private fun TimelineDdlRow(
                         text = item.title,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (item.done) Color(0xFF9C88A8) else Color(0xFF321C3A),
+                        color = if (item.done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -959,7 +963,7 @@ private fun TimelineDdlRow(
                         Text(
                             text = "$timeStr 截止$coursePart",
                             fontSize = 10.5.sp,
-                            color = Color(0xFF84658E),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1025,6 +1029,7 @@ private fun DdlBottomDock(
     onImportCalendar: () -> Unit,
     onOpenKeepAlive: () -> Unit,
 ) {
+    val palette = LocalElysiaPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1038,8 +1043,8 @@ private fun DdlBottomDock(
                 .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onImportCalendar),
             shape = RoundedCornerShape(14.dp),
-            color = Color.White.copy(alpha = 0.90f),
-            border = BorderStroke(1.dp, Color(0x36D472A2)),
+            color = palette.cardBg,
+            border = BorderStroke(1.dp, palette.cardBorder),
         ) {
             Text(
                 text = "📅 从手机日历导入",
@@ -1047,7 +1052,7 @@ private fun DdlBottomDock(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF6B3B73),
+                color = if (palette.isDark) palette.pillPinkFg else Color(0xFF6B3B73),
             )
         }
         Surface(
@@ -1056,8 +1061,8 @@ private fun DdlBottomDock(
                 .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onOpenKeepAlive),
             shape = RoundedCornerShape(14.dp),
-            color = Color.White.copy(alpha = 0.90f),
-            border = BorderStroke(1.dp, Color(0x36D472A2)),
+            color = palette.cardBg,
+            border = BorderStroke(1.dp, palette.cardBorder),
         ) {
             Text(
                 text = "🔔 后台精准保活自检",
@@ -1065,7 +1070,7 @@ private fun DdlBottomDock(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF6B3B73),
+                color = if (palette.isDark) palette.pillPurpleFg else Color(0xFF6B3B73),
             )
         }
     }

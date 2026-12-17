@@ -91,6 +91,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = false)
     val voiceMode by remember { settings.voiceMode }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.VOICE_SYSTEM)
+    val themeMode by remember { settings.themeMode }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.THEME_SYSTEM)
     val voiceUrl by remember { settings.voiceUrl }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_URL)
     val voiceRef by remember { settings.voiceRef }
@@ -161,7 +163,55 @@ fun SettingsScreen(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 0. 后台精准唤醒自检（不打开应用也准点响铃/发消息）
+                // 0. 外观主题切换（跟随系统 / 粉樱亮色 / 星海暗色）
+                ElysiaGlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ElysiaIcons.Crystal(tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "界面外观主题",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ElysiaPillBadge(
+                            text = when (themeMode) {
+                                SettingsStore.THEME_LIGHT -> "粉樱亮色"
+                                SettingsStore.THEME_DARK -> "星海暗色"
+                                else -> "跟随系统"
+                            },
+                            containerColor = palette.pillPinkBg,
+                            contentColor = palette.pillPinkFg,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VoiceOptionPill(
+                            label = "跟随系统",
+                            selected = themeMode == SettingsStore.THEME_SYSTEM,
+                            onClick = { scope.launch { settings.setThemeMode(SettingsStore.THEME_SYSTEM) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                        VoiceOptionPill(
+                            label = "粉樱亮色",
+                            selected = themeMode == SettingsStore.THEME_LIGHT,
+                            onClick = { scope.launch { settings.setThemeMode(SettingsStore.THEME_LIGHT) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                        VoiceOptionPill(
+                            label = "星海暗色",
+                            selected = themeMode == SettingsStore.THEME_DARK,
+                            onClick = { scope.launch { settings.setThemeMode(SettingsStore.THEME_DARK) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // 0.2 后台精准唤醒自检（不打开应用也准点响铃/发消息）
                 val exactReady = ExactAlarmScheduler.canScheduleExactAlarms(context)
                 val batteryReady = ExactAlarmScheduler.isIgnoringBatteryOptimizations(context)
                 ElysiaGlassCard {

@@ -51,9 +51,14 @@ class CampusLogicTest {
 
     @Test
     fun periodRangeMapsCleanly() {
-        val (s, e) = CampusPrefs.periodRangeTimes(3, 4)
-        assertEquals("10:10", s.startLabel())
-        assertEquals("11:50", e.endLabel())
+        val (s, e) = CampusPrefs.periodRangeTimes(3, 4, CampusPrefs.PRESET_0830)
+        assertEquals("10:30", s.startLabel())
+        assertEquals("12:10", e.endLabel())
+        val (sp, ep) = CampusPrefs.matchPeriodRange(8, 30, 10, 10, CampusPrefs.PRESET_0830)
+        assertEquals(1, sp)
+        assertEquals(2, ep)
+        assertEquals(6_000_000L, CalendarSyncManager.parseRfcDurationMillis("P6000S"))
+        assertEquals(listOf(1, 3, 5), CalendarSyncManager.parseByDayList("FREQ=WEEKLY;BYDAY=MO,WE,FR"))
         val cfg = CampusConfig(semesterStartEpochDay = LocalDate.of(2026, 9, 7).toEpochDay())
         assertTrue(cfg.currentWeek(LocalDate.of(2026, 9, 14)) == 2)
     }

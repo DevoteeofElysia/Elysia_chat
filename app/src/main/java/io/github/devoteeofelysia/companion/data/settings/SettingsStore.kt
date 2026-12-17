@@ -55,6 +55,9 @@ class SettingsStore(private val context: Context) {
     val minimaxModel: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_MINIMAX_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_MINIMAX_MODEL
     }
+    val themeMode: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_THEME_MODE]?.takeIf { it.isNotBlank() } ?: THEME_SYSTEM
+    }
 
     suspend fun setModel(value: String) {
         context.dataStore.edit { it[KEY_MODEL] = value }
@@ -125,6 +128,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_MINIMAX_MODEL] = value.trim() }
     }
 
+    suspend fun setThemeMode(value: String) {
+        context.dataStore.edit { it[KEY_THEME_MODE] = value }
+    }
+
     suspend fun resetVoiceDefaultsTo02A() {
         context.dataStore.edit {
             it[KEY_VOICE_REF] = DEFAULT_VOICE_REF
@@ -160,6 +167,9 @@ class SettingsStore(private val context: Context) {
         const val DEFAULT_MINIMAX_VOICE_ID = "elysia_02a_voice"
         const val DEFAULT_MINIMAX_MODEL = "speech-02-turbo"
         const val MINIMAX_MODEL_HD = "speech-02-hd"
+        const val THEME_SYSTEM = "system"
+        const val THEME_LIGHT = "light"
+        const val THEME_DARK = "dark"
 
         const val LEGACY_VOICE_REF = "E:\\GPT-SoVITS\\ref\\ref_seg.wav"
         const val LEGACY_VOICE_PROMPT = "暂且就叫她乐土答案室吧，是不是很简单易懂的名字？"
@@ -194,5 +204,6 @@ class SettingsStore(private val context: Context) {
         private val KEY_MINIMAX_URL = stringPreferencesKey("minimax_url")
         private val KEY_MINIMAX_VOICE_ID = stringPreferencesKey("minimax_voice_id")
         private val KEY_MINIMAX_MODEL = stringPreferencesKey("minimax_model")
+        private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
     }
 }

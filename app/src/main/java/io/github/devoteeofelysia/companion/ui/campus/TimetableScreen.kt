@@ -1,6 +1,9 @@
 package io.github.devoteeofelysia.companion.ui.campus
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,12 +38,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,9 +66,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.campus.CalendarSyncManager
 import io.github.devoteeofelysia.companion.campus.CampusAlarmScheduler
 import io.github.devoteeofelysia.companion.campus.CampusPrefs
+import io.github.devoteeofelysia.companion.campus.PeriodTime
+import io.github.devoteeofelysia.companion.campus.SystemCalendarInfo
 import io.github.devoteeofelysia.companion.data.db.CourseEntity
+import io.github.devoteeofelysia.companion.ui.theme.LocalElysiaPalette
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -77,22 +85,40 @@ private data class CoursePalette(
     val bgBottom: Color,
     val fg: Color,
     val accent: Color,
+    val darkBgTop: Color,
+    val darkBgBottom: Color,
+    val darkFg: Color,
     val label: String,
 )
 
 private val COURSE_PALETTES = listOf(
-    CoursePalette(Color(0xFFFFE1EE), Color(0xFFFBD0E6), Color(0xFF8A2155), Color(0xFFE85E98), "樱粉"),
-    CoursePalette(Color(0xFFEDE4FF), Color(0xFFDFCEFF), Color(0xFF542B8A), Color(0xFF9666E2), "薰衣草"),
-    CoursePalette(Color(0xFFE0F2FF), Color(0xFFCCE7FF), Color(0xFF1E5485), Color(0xFF4CA0E8), "晴空蓝"),
-    CoursePalette(Color(0xFFDDF7EE), Color(0xFFC8F0E3), Color(0xFF17624C), Color(0xFF38B48B), "薄荷青"),
-    CoursePalette(Color(0xFFFFECD9), Color(0xFFFFDEC2), Color(0xFF8C4716), Color(0xFFEB8D46), "蜜桃橘"),
+    CoursePalette(
+        Color(0xFFFFE1EE), Color(0xFFFBD0E6), Color(0xFF8A2155), Color(0xFFE85E98),
+        Color(0xFF4A203A), Color(0xFF391930), Color(0xFFFFCFE4), "樱粉",
+    ),
+    CoursePalette(
+        Color(0xFFEDE4FF), Color(0xFFDFCEFF), Color(0xFF542B8A), Color(0xFF9666E2),
+        Color(0xFF312252), Color(0xFF261B42), Color(0xFFE2CEFF), "薰衣草",
+    ),
+    CoursePalette(
+        Color(0xFFE0F2FF), Color(0xFFCCE7FF), Color(0xFF1E5485), Color(0xFF4CA0E8),
+        Color(0xFF1A3552), Color(0xFF152940), Color(0xFFC8E7FF), "晴空蓝",
+    ),
+    CoursePalette(
+        Color(0xFFDDF7EE), Color(0xFFC8F0E3), Color(0xFF17624C), Color(0xFF38B48B),
+        Color(0xFF163D33), Color(0xFF112F28), Color(0xFFC4F5E4), "薄荷青",
+    ),
+    CoursePalette(
+        Color(0xFFFFECD9), Color(0xFFFFDEC2), Color(0xFF8C4716), Color(0xFFEB8D46),
+        Color(0xFF4A2E1A), Color(0xFF3A2314), Color(0xFFFFDFC2), "蜜桃橘",
+    ),
 )
 
 /**
- * 晶格周课表（v1.6.0 差异化重设计）：
- * - 真实大学生 7×10 水晶矩阵网格课表（类似 WakeUp 视觉直觉），与 DDL 时间轴完全区分；
- * - 顶部紧凑「下一节提示 + 上课自动锁开关」条；
- * - 实时当前时间玫瑰红线、点击空白格直接加课、点击课程卡编辑/删除、支持周格/今日视图切换。
+ * 时光课表（Eternal v1.6.2）：
+ * - 真实校园 7×10 水晶矩阵网格课表，完整支持亮色 / 暗色主题；
+ * - 支持自定义 10 节作息时间（内置 08:30 早八半 / 12:10 下课 & 08:00 早八预设 + 逐节自定义）；
+ * - 支持一键从手机自带系统日历（如 vivo「大学课程」）搬运本周课表并自动匹配作息时间。
  */
 @Composable
 fun TimetableScreen(onBack: () -> Unit) {
@@ -104,16 +130,83 @@ fun TimetableScreen(onBack: () -> Unit) {
     val campusPrefs = app.container.campusPrefs
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val palette = LocalElysiaPalette.current
+    val isDark = palette.isDark
 
     val courses by courseDao.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val cfg by campusPrefs.config.collectAsStateWithLifecycle()
 
     var viewMode by remember { mutableIntStateOf(0) } // 0=周格, 1=今日
     var showWeekPicker by remember { mutableStateOf(false) }
+    var showBellEditor by remember { mutableStateOf(false) }
+    var showCalendarPicker by remember { mutableStateOf(false) }
+    var systemCalendars by remember { mutableStateOf<List<SystemCalendarInfo>>(emptyList()) }
     var editingCourse by remember { mutableStateOf<CourseEntity?>(null) }
     var prefillDay by remember { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
     var prefillStartPeriod by remember { mutableIntStateOf(1) }
     var showEditor by remember { mutableStateOf(false) }
+    var autoImportedOnce by remember { mutableStateOf(false) }
+
+    fun importFromCalendarId(calId: Long, calName: String) {
+        scope.launch {
+            val count = withContext(Dispatchers.IO) {
+                CalendarSyncManager.importTimetableFromCalendar(
+                    context = context,
+                    calendarId = calId,
+                    courseDao = courseDao,
+                    campusPrefs = campusPrefs,
+                    replaceExisting = true,
+                )
+            }
+            snackbar.showSnackbar(
+                if (count > 0) "已从手机日历「$calName」搬来 $count 节课并校准作息时间 ♪"
+                else "「$calName」里暂未找到可导入的课程日程哦～"
+            )
+        }
+    }
+
+    fun openCalendarImportFlow() {
+        scope.launch {
+            val cals = withContext(Dispatchers.IO) { CalendarSyncManager.listCalendars(context) }
+            if (cals.isEmpty()) {
+                snackbar.showSnackbar("未读取到手机系统日历，请确认已开启日历权限")
+                return@launch
+            }
+            val courseCal = cals.firstOrNull { it.isCourseCalendar }
+            if (courseCal != null && cals.count { it.isCourseCalendar } == 1) {
+                // 直接命中专属「大学课程」日历，一步搬过来！
+                importFromCalendarId(courseCal.id, courseCal.displayName)
+            } else {
+                systemCalendars = cals
+                showCalendarPicker = true
+            }
+        }
+    }
+
+    val calPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants[Manifest.permission.READ_CALENDAR] == true || CalendarSyncManager.hasReadPermission(context)) {
+            openCalendarImportFlow()
+        } else {
+            snackbar.let { host ->
+                scope.launch { host.showSnackbar("未授予日历读取权限，无法搬运日历课表") }
+            }
+        }
+    }
+
+    // 若课表为空且已具备日历权限，自动检测手机自带「大学课程」日历一键导入一次
+    LaunchedEffect(courses.isEmpty()) {
+        if (courses.isEmpty() && !autoImportedOnce && CalendarSyncManager.hasReadPermission(context)) {
+            autoImportedOnce = true
+            val courseCal = withContext(Dispatchers.IO) {
+                CalendarSyncManager.listCalendars(context).firstOrNull { it.isCourseCalendar }
+            }
+            if (courseCal != null) {
+                importFromCalendarId(courseCal.id, courseCal.displayName)
+            }
+        }
+    }
 
     val today = remember { LocalDate.now() }
     val todayDow = today.dayOfWeek.value
@@ -128,7 +221,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                 2 -> !isOddWeek
                 else -> true
             }
-        }.sortedBy { it.startPeriod }
+        }.sortedBy { it.startHour * 60 + it.startMinute }
     }
 
     val nextCourse = remember(todayCourses, nowTime) {
@@ -167,7 +260,7 @@ fun TimetableScreen(onBack: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFFFFBFD), Color(0xFFFAF3FA))))
+            .background(Brush.verticalGradient(palette.backdropGradient))
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -177,6 +270,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                     weekNumber = currentWeek,
                     isOdd = isOddWeek,
                     viewMode = viewMode,
+                    isDark = isDark,
                     onBack = onBack,
                     onWeekClick = { showWeekPicker = true },
                     onModeChange = { viewMode = it },
@@ -188,17 +282,31 @@ fun TimetableScreen(onBack: () -> Unit) {
                     },
                 )
             },
+            bottomBar = {
+                TimetableBottomDock(
+                    isDark = isDark,
+                    onImportCalendar = {
+                        if (CalendarSyncManager.hasReadPermission(context)) {
+                            openCalendarImportFlow()
+                        } else {
+                            calPermLauncher.launch(
+                                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                            )
+                        }
+                    },
+                    onEditBellSchedule = { showBellEditor = true },
+                )
+            },
         ) { inner ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(inner)
-                    .navigationBarsPadding(),
+                    .padding(inner),
             ) {
-                // 顶部紧凑「下一节 + 上课锁」条
                 NextClassRibbon(
                     text = nextBannerText,
                     autoLockEnabled = cfg.classAutoStudyLock,
+                    isDark = isDark,
                     onToggleAutoLock = { next ->
                         campusPrefs.update { it.copy(classAutoStudyLock = next) }
                         rescheduleAllCourses(next)
@@ -214,9 +322,11 @@ fun TimetableScreen(onBack: () -> Unit) {
                 if (viewMode == 0) {
                     WeeklyCrystalMatrix(
                         courses = courses,
+                        periods = cfg.periods,
                         today = today,
                         isOddWeek = isOddWeek,
                         nowTime = nowTime,
+                        isDark = isDark,
                         onEmptySlotClick = { dow, period ->
                             editingCourse = null
                             prefillDay = dow
@@ -231,6 +341,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                 } else {
                     TodayCourseTimeline(
                         courses = todayCourses,
+                        isDark = isDark,
                         onCourseClick = { course ->
                             editingCourse = course
                             showEditor = true
@@ -247,9 +358,89 @@ fun TimetableScreen(onBack: () -> Unit) {
         }
     }
 
+    if (showCalendarPicker) {
+        AlertDialog(
+            onDismissRequest = { showCalendarPicker = false },
+            title = { Text("选择要导入的手机日历 ♪", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "挑选存放课表的日历，会自动导入课程并匹配你的上下课作息时间：",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    systemCalendars.forEach { cal ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    showCalendarPicker = false
+                                    importFromCalendarId(cal.id, cal.displayName)
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (cal.isCourseCalendar) palette.pillPinkBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            border = BorderStroke(1.dp, palette.cardBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(cal.displayName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    if (cal.accountName.isNotBlank()) {
+                                        Text(cal.accountName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                if (cal.isCourseCalendar) {
+                                    Text("推荐", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.pillPinkFg)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCalendarPicker = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (showBellEditor) {
+        BellScheduleEditorDialog(
+            currentPeriods = cfg.periods,
+            onDismiss = { showBellEditor = false },
+            onSave = { updatedPeriods ->
+                campusPrefs.setPeriods(updatedPeriods)
+                showBellEditor = false
+                scope.launch {
+                    // 同步更新已有课程对应节次的起止时间，并重排课前提醒
+                    withContext(Dispatchers.IO) {
+                        courseDao.listAll().forEach { c ->
+                            val (s, e) = CampusPrefs.periodRangeTimes(c.startPeriod, c.endPeriod, updatedPeriods)
+                            val refreshed = c.copy(
+                                startHour = s.startHour,
+                                startMinute = s.startMinute,
+                                endHour = e.endHour,
+                                endMinute = e.endMinute,
+                            )
+                            courseDao.update(refreshed)
+                            CampusAlarmScheduler.scheduleCourse(
+                                context, refreshed, cfg.preClassReminderMinutes, cfg.classAutoStudyLock
+                            )
+                        }
+                    }
+                    snackbar.showSnackbar("作息时间已更新，课表与课前提醒已自动同步 ♪")
+                }
+            },
+        )
+    }
+
     if (showEditor) {
         CourseEditorDialog(
             initial = editingCourse,
+            periods = cfg.periods,
             defaultDay = prefillDay,
             defaultStartPeriod = prefillStartPeriod,
             onDismiss = { showEditor = false },
@@ -303,10 +494,10 @@ fun TimetableScreen(onBack: () -> Unit) {
                             weekInput = (weekInput - 1).coerceAtLeast(1)
                         },
                         shape = CircleShape,
-                        color = Color(0x22EB76AA),
+                        color = palette.pillPinkBg,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9C3068))
+                            Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = palette.pillPinkFg)
                         }
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -314,12 +505,12 @@ fun TimetableScreen(onBack: () -> Unit) {
                             text = "第 $weekInput 周",
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF321B3A),
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = if (weekInput % 2 == 1) "当前为单周" else "当前为双周",
                             fontSize = 12.sp,
-                            color = Color(0xFF846090),
+                            color = palette.subtitleColor,
                         )
                     }
                     Surface(
@@ -327,10 +518,10 @@ fun TimetableScreen(onBack: () -> Unit) {
                             weekInput = (weekInput + 1).coerceAtMost(25)
                         },
                         shape = CircleShape,
-                        color = Color(0x22EB76AA),
+                        color = palette.pillPinkBg,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9C3068))
+                            Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = palette.pillPinkFg)
                         }
                     }
                 }
@@ -353,11 +544,13 @@ private fun TimetableTopBar(
     weekNumber: Int,
     isOdd: Boolean,
     viewMode: Int,
+    isDark: Boolean,
     onBack: () -> Unit,
     onWeekClick: () -> Unit,
     onModeChange: (Int) -> Unit,
     onAddClick: () -> Unit,
 ) {
+    val palette = LocalElysiaPalette.current
     val today = remember { LocalDate.now() }
     Row(
         modifier = Modifier
@@ -372,7 +565,7 @@ private fun TimetableTopBar(
                 modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("←", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6E3F7A))
+                Text("←", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = palette.iconChipTint)
             }
             Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onWeekClick).padding(horizontal = 4.dp)) {
@@ -380,25 +573,24 @@ private fun TimetableTopBar(
                     text = "时光课表 · 第 $weekNumber 周 ▾",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFF2D1835),
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
                     text = "${today.year}年${today.monthValue}月 · ${if (isOdd) "单周" else "双周"}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF846090),
+                    color = palette.subtitleColor,
                 )
             }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 分段切换：周格 | 今日
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = Color(0x88ECD6E8),
+                color = if (isDark) Color(0xFF2B2040) else Color(0x88ECD6E8),
             ) {
                 Row(modifier = Modifier.padding(2.dp)) {
-                    SegmentTab("周格", viewMode == 0) { onModeChange(0) }
-                    SegmentTab("今日", viewMode == 1) { onModeChange(1) }
+                    SegmentTab("周格", viewMode == 0, isDark) { onModeChange(0) }
+                    SegmentTab("今日", viewMode == 1, isDark) { onModeChange(1) }
                 }
             }
 
@@ -417,11 +609,15 @@ private fun TimetableTopBar(
 }
 
 @Composable
-private fun SegmentTab(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SegmentTab(label: String, selected: Boolean, isDark: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) Color.White else Color.Transparent,
+        color = when {
+            selected && isDark -> Color(0xFF473060)
+            selected -> Color.White
+            else -> Color.Transparent
+        },
         shadowElevation = if (selected) 2.dp else 0.dp,
     ) {
         Text(
@@ -429,7 +625,12 @@ private fun SegmentTab(label: String, selected: Boolean, onClick: () -> Unit) {
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
-            color = if (selected) Color(0xFFB43B74) else Color(0xFF7C5886),
+            color = when {
+                selected && isDark -> Color(0xFFFFCFE4)
+                selected -> Color(0xFFB43B74)
+                isDark -> Color(0xFFC5AECB)
+                else -> Color(0xFF7C5886)
+            },
         )
     }
 }
@@ -438,14 +639,20 @@ private fun SegmentTab(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun NextClassRibbon(
     text: String,
     autoLockEnabled: Boolean,
+    isDark: Boolean,
     onToggleAutoLock: (Boolean) -> Unit,
 ) {
+    val bgBrush = if (isDark) {
+        Brush.linearGradient(listOf(Color(0xFF332044), Color(0xFF271E3E)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFFFEEAF4), Color(0xFFEEE5FF)))
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFFFEEAF4), Color(0xFFEEE5FF))))
+            .background(bgBrush)
             .border(1.dp, Color(0x45E276A8), RoundedCornerShape(14.dp))
             .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -456,17 +663,12 @@ private fun NextClassRibbon(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFE95484))
-            )
+            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFE95484)))
             Text(
                 text = text,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF3D1F45),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -477,7 +679,7 @@ private fun NextClassRibbon(
                 .clip(RoundedCornerShape(999.dp))
                 .clickable { onToggleAutoLock(!autoLockEnabled) },
             shape = RoundedCornerShape(999.dp),
-            color = Color.White,
+            color = if (isDark) Color(0xFF1F1630) else Color.White,
             border = BorderStroke(1.dp, if (autoLockEnabled) Color(0x66B578E0) else Color(0x33B09BB8)),
         ) {
             Row(
@@ -489,7 +691,9 @@ private fun NextClassRibbon(
                     text = "上课锁",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (autoLockEnabled) Color(0xFF7C3D99) else Color(0xFF8B7394),
+                    color = if (autoLockEnabled) {
+                        if (isDark) Color(0xFFE5C4FF) else Color(0xFF7C3D99)
+                    } else Color(0xFF9C84A6),
                 )
                 Box(
                     modifier = Modifier
@@ -497,7 +701,7 @@ private fun NextClassRibbon(
                         .clip(RoundedCornerShape(99.dp))
                         .background(
                             if (autoLockEnabled) Brush.horizontalGradient(listOf(Color(0xFFEA73A9), Color(0xFFB47AE6)))
-                            else Brush.horizontalGradient(listOf(Color(0xFFD5C7DB), Color(0xFFD5C7DB)))
+                            else Brush.horizontalGradient(listOf(Color(0xFF8B7B96), Color(0xFF8B7B96)))
                         )
                         .padding(1.5.dp),
                     contentAlignment = if (autoLockEnabled) Alignment.CenterEnd else Alignment.CenterStart,
@@ -510,11 +714,66 @@ private fun NextClassRibbon(
 }
 
 @Composable
+private fun TimetableBottomDock(
+    isDark: Boolean,
+    onImportCalendar: () -> Unit,
+    onEditBellSchedule: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onImportCalendar),
+            shape = RoundedCornerShape(14.dp),
+            color = palette.cardBg,
+            border = BorderStroke(1.dp, palette.cardBorder),
+        ) {
+            Text(
+                text = "📅 导入日历课表",
+                modifier = Modifier.padding(vertical = 10.dp).fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isDark) palette.pillPinkFg else Color(0xFF6B3B73),
+            )
+        }
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onEditBellSchedule),
+            shape = RoundedCornerShape(14.dp),
+            color = palette.cardBg,
+            border = BorderStroke(1.dp, palette.cardBorder),
+        ) {
+            Text(
+                text = "⏰ 自定义作息时间",
+                modifier = Modifier.padding(vertical = 10.dp).fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isDark) palette.pillPurpleFg else Color(0xFF6B3B73),
+            )
+        }
+    }
+}
+
+@Composable
 private fun WeeklyCrystalMatrix(
     courses: List<CourseEntity>,
+    periods: List<PeriodTime>,
     today: LocalDate,
     isOddWeek: Boolean,
     nowTime: LocalTime,
+    isDark: Boolean,
     onEmptySlotClick: (dayOfWeek: Int, period: Int) -> Unit,
     onCourseClick: (CourseEntity) -> Unit,
 ) {
@@ -522,32 +781,31 @@ private fun WeeklyCrystalMatrix(
     val dayDates = remember(monday) { (0..6).map { monday.plusDays(it.toLong()) } }
     val dayNames = listOf("一", "二", "三", "四", "五", "六", "日")
     val todayDow = today.dayOfWeek.value
-    val periods = CampusPrefs.DEFAULT_PERIODS
+    val activePeriods = periods.ifEmpty { CampusPrefs.PRESET_0830 }
     val rowHeight: Dp = 56.dp
-    val totalHeight: Dp = rowHeight * periods.size
+    val totalHeight: Dp = rowHeight * activePeriods.size
 
-    // 计算当前时间线在 08:00~20:40 网格中的比例
-    val nowLineRatio: Float? = remember(nowTime) {
+    val firstStartMin = activePeriods.first().startMinutes()
+    val lastEndMin = activePeriods.last().endMinutes().coerceAtLeast(firstStartMin + 60)
+    val nowLineRatio: Float? = remember(nowTime, firstStartMin, lastEndMin) {
         val m = nowTime.hour * 60 + nowTime.minute
-        if (m in 460..1260) {
-            ((m - 480).toFloat() / (1240 - 480).toFloat()).coerceIn(0.01f, 0.99f)
+        if (m in (firstStartMin - 20)..(lastEndMin + 20)) {
+            ((m - firstStartMin).toFloat() / (lastEndMin - firstStartMin).toFloat()).coerceIn(0.01f, 0.99f)
         } else null
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
         // 星期表头
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 5.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.width(34.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.width(36.dp), contentAlignment = Alignment.Center) {
                 Text(
                     text = "${today.monthValue}月",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF9B7BA6),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             dayDates.forEachIndexed { idx, d ->
@@ -569,12 +827,12 @@ private fun WeeklyCrystalMatrix(
                         text = dayNames[idx],
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isTodayCol) Color.White else Color(0xFF442A4C),
+                        color = if (isTodayCol) Color.White else MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
                         text = d.dayOfMonth.toString(),
                         fontSize = 9.sp,
-                        color = if (isTodayCol) Color.White.copy(alpha = 0.88f) else Color(0xFF8F7498),
+                        color = if (isTodayCol) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -588,11 +846,10 @@ private fun WeeklyCrystalMatrix(
                 .verticalScroll(rememberScrollState()),
         ) {
             Box(modifier = Modifier.fillMaxWidth().height(totalHeight)) {
-                // 底层虚线节次网格 + 今日列淡粉底
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // 左侧节次标尺列
-                    Column(modifier = Modifier.width(34.dp).fillMaxHeight()) {
-                        periods.forEach { p ->
+                    // 左侧节次标尺列（实时展示自定义起止作息）
+                    Column(modifier = Modifier.width(36.dp).fillMaxHeight()) {
+                        activePeriods.forEach { p ->
                             Box(
                                 modifier = Modifier.fillMaxWidth().height(rowHeight),
                                 contentAlignment = Alignment.Center,
@@ -602,12 +859,17 @@ private fun WeeklyCrystalMatrix(
                                         text = p.period.toString(),
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF6E5078),
+                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f),
                                     )
                                     Text(
                                         text = p.startLabel(),
                                         fontSize = 8.sp,
-                                        color = Color(0xFFA287AA),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = p.endLabel(),
+                                        fontSize = 7.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                     )
                                 }
                             }
@@ -621,9 +883,12 @@ private fun WeeklyCrystalMatrix(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .background(if (dow == todayDow) Color(0x14F2A6CC) else Color.Transparent),
+                                .background(
+                                    if (dow == todayDow) {
+                                        if (isDark) Color(0x18F2A6CC) else Color(0x14F2A6CC)
+                                    } else Color.Transparent
+                                ),
                         ) {
-                            // 可点击空白格（点击空白格快速加课）
                             Column(modifier = Modifier.fillMaxSize()) {
                                 for (p in 1..10) {
                                     Box(
@@ -634,7 +899,7 @@ private fun WeeklyCrystalMatrix(
                                     ) {
                                         Canvas(modifier = Modifier.fillMaxSize()) {
                                             drawLine(
-                                                color = Color(0x28CBA8C6),
+                                                color = if (isDark) Color(0x22E8B4DA) else Color(0x28CBA8C6),
                                                 start = Offset(0f, size.height),
                                                 end = Offset(size.width, size.height),
                                                 strokeWidth = 0.8.dp.toPx(),
@@ -645,13 +910,16 @@ private fun WeeklyCrystalMatrix(
                                 }
                             }
 
-                            // 叠加彩色半透明课程水晶块
                             dayCourses.forEach { c ->
                                 val s = c.startPeriod.coerceIn(1, 10)
                                 val e = c.endPeriod.coerceIn(s, 10)
                                 val topOffset = rowHeight * (s - 1) + 2.dp
                                 val blockHeight = rowHeight * (e - s + 1) - 4.dp
                                 val pal = COURSE_PALETTES[c.colorIndex.coerceIn(0, COURSE_PALETTES.lastIndex)]
+                                val bgTop = if (isDark) pal.darkBgTop else pal.bgTop
+                                val bgBot = if (isDark) pal.darkBgBottom else pal.bgBottom
+                                val fg = if (isDark) pal.darkFg else pal.fg
+
                                 val activeThisWeek = when (c.weekParity) {
                                     1 -> isOddWeek
                                     2 -> !isOddWeek
@@ -669,7 +937,7 @@ private fun WeeklyCrystalMatrix(
                                         .height(blockHeight)
                                         .alpha(if (activeThisWeek) 1f else 0.42f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Brush.verticalGradient(listOf(pal.bgTop, pal.bgBottom)))
+                                        .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
                                         .then(
                                             if (isNowOrSoon) Modifier.border(
                                                 1.8.dp, Color(0xFFE85284), RoundedCornerShape(10.dp)
@@ -677,7 +945,6 @@ private fun WeeklyCrystalMatrix(
                                         )
                                         .clickable { onCourseClick(c) },
                                 ) {
-                                    // 左侧色条
                                     Box(
                                         modifier = Modifier
                                             .width(3.dp)
@@ -694,7 +961,7 @@ private fun WeeklyCrystalMatrix(
                                             text = c.name,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = pal.fg,
+                                            color = fg,
                                             lineHeight = 12.sp,
                                             maxLines = if (e - s >= 1) 4 else 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -710,7 +977,7 @@ private fun WeeklyCrystalMatrix(
                                             Text(
                                                 text = sub,
                                                 fontSize = 8.5.sp,
-                                                color = pal.fg.copy(alpha = 0.85f),
+                                                color = fg.copy(alpha = 0.85f),
                                                 lineHeight = 10.sp,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
@@ -723,11 +990,10 @@ private fun WeeklyCrystalMatrix(
                     }
                 }
 
-                // 当前时间发光红线
                 if (nowLineRatio != null) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val y = size.height * nowLineRatio
-                        val leftX = 34.dp.toPx()
+                        val leftX = 36.dp.toPx()
                         drawLine(
                             brush = Brush.horizontalGradient(
                                 listOf(Color(0x44EB4C80), Color(0xFFEB4C80), Color(0x44EB4C80))
@@ -743,27 +1009,20 @@ private fun WeeklyCrystalMatrix(
                 }
             }
         }
-
-        Text(
-            text = "♪ 课前 ${10} 分钟后台精准提醒 · 点空白格快速加课 · 点课程卡编辑",
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            textAlign = TextAlign.Center,
-            fontSize = 10.5.sp,
-            color = Color(0xFF95749F),
-        )
     }
 }
 
 @Composable
 private fun TodayCourseTimeline(
     courses: List<CourseEntity>,
+    isDark: Boolean,
     onCourseClick: (CourseEntity) -> Unit,
     onAddClick: () -> Unit,
 ) {
     if (courses.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("今天没有排课哦，自由支配的一天 ♪", fontWeight = FontWeight.Bold, color = Color(0xFF5D3A69))
+                Text("今天没有排课哦，自由支配的一天 ♪", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                 TextButton(onClick = onAddClick) { Text("+ 添加一门课") }
             }
         }
@@ -776,11 +1035,13 @@ private fun TodayCourseTimeline(
     ) {
         items(courses, key = { it.id }) { c ->
             val pal = COURSE_PALETTES[c.colorIndex.coerceIn(0, COURSE_PALETTES.lastIndex)]
+            val bg = if (isDark) pal.darkBgTop else pal.bgTop.copy(alpha = 0.78f)
+            val fg = if (isDark) pal.darkFg else pal.fg
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { onCourseClick(c) },
                 shape = RoundedCornerShape(18.dp),
-                color = pal.bgTop.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, pal.accent.copy(alpha = 0.35f)),
+                color = bg,
+                border = BorderStroke(1.dp, pal.accent.copy(alpha = 0.42f)),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -792,19 +1053,19 @@ private fun TodayCourseTimeline(
                             "%02d:%02d".format(c.startHour, c.startMinute),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = pal.fg,
+                            color = fg,
                         )
                         Text(
                             "%02d:%02d".format(c.endHour, c.endMinute),
                             fontSize = 11.sp,
-                            color = pal.fg.copy(alpha = 0.72f),
+                            color = fg.copy(alpha = 0.74f),
                         )
                     }
                     Box(modifier = Modifier.width(3.dp).height(38.dp).clip(RoundedCornerShape(99.dp)).background(pal.accent))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(c.name, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = pal.fg)
+                        Text(c.name, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = fg)
                         val loc = c.location.ifBlank { "未填写教室" }
-                        Text("第 ${c.startPeriod}–${c.endPeriod} 节 · $loc", fontSize = 12.sp, color = pal.fg.copy(alpha = 0.8f))
+                        Text("第 ${c.startPeriod}–${c.endPeriod} 节 · $loc", fontSize = 12.sp, color = fg.copy(alpha = 0.82f))
                     }
                 }
             }
@@ -812,27 +1073,179 @@ private fun TodayCourseTimeline(
     }
 }
 
+/** 自定义 10 节上下课作息时间弹层（内置 08:30 / 08:00 一键预设 + 逐节可编辑）。 */
+@Composable
+private fun BellScheduleEditorDialog(
+    currentPeriods: List<PeriodTime>,
+    onDismiss: () -> Unit,
+    onSave: (List<PeriodTime>) -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    val startTexts = remember {
+        mutableStateListOf<String>().apply {
+            currentPeriods.forEach { add(it.startLabel()) }
+        }
+    }
+    val endTexts = remember {
+        mutableStateListOf<String>().apply {
+            currentPeriods.forEach { add(it.endLabel()) }
+        }
+    }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    fun applyPreset(preset: List<PeriodTime>) {
+        preset.forEachIndexed { idx, p ->
+            if (idx < startTexts.size) startTexts[idx] = p.startLabel()
+            if (idx < endTexts.size) endTexts[idx] = p.endLabel()
+        }
+        err = null
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("自定义作息时间 ♪", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "可一键套用常见作息，或手动修改每一节的起止时间（格式 HH:mm）：",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable {
+                            applyPreset(CampusPrefs.PRESET_0830)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.pillPinkBg,
+                    ) {
+                        Text(
+                            "08:30 开课\n12:10 下课",
+                            modifier = Modifier.padding(vertical = 6.dp).fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.pillPinkFg,
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable {
+                            applyPreset(CampusPrefs.PRESET_0800)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.pillPurpleBg,
+                    ) {
+                        Text(
+                            "08:00 开课\n11:50 下课",
+                            modifier = Modifier.padding(vertical = 6.dp).fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.pillPurpleFg,
+                        )
+                    }
+                }
+
+                for (i in 0 until 10) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "第${i + 1}节",
+                            modifier = Modifier.width(42.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        OutlinedTextField(
+                            value = startTexts[i],
+                            onValueChange = { startTexts[i] = it; err = null },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodySmall,
+                        )
+                        Text("–", fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = endTexts[i],
+                            onValueChange = { endTexts[i] = it; err = null },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val parsed = ArrayList<PeriodTime>(10)
+                for (i in 0 until 10) {
+                    val s = CampusPrefs.parseHm(startTexts[i])
+                    val e = CampusPrefs.parseHm(endTexts[i])
+                    if (s == null || e == null) {
+                        err = "第 ${i + 1} 节时间格式不对，请用 HH:mm（如 08:30）"
+                        return@TextButton
+                    }
+                    parsed += PeriodTime(i + 1, s.first, s.second, e.first, e.second)
+                }
+                onSave(parsed)
+            }) { Text("保存作息 ♪") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
 @Composable
 private fun CourseEditorDialog(
     initial: CourseEntity?,
+    periods: List<PeriodTime>,
     defaultDay: Int,
     defaultStartPeriod: Int,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
     onSave: (CourseEntity) -> Unit,
 ) {
+    val initStartP = initial?.startPeriod ?: defaultStartPeriod.coerceIn(1, 9)
+    val initEndP = initial?.endPeriod ?: (defaultStartPeriod + 1).coerceIn(1, 10)
+    val (defStart, defEnd) = CampusPrefs.periodRangeTimes(initStartP, initEndP, periods)
+
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var location by remember { mutableStateOf(initial?.location.orEmpty()) }
     var dow by remember { mutableIntStateOf(initial?.dayOfWeek ?: defaultDay.coerceIn(1, 7)) }
-    var startP by remember { mutableIntStateOf(initial?.startPeriod ?: defaultStartPeriod.coerceIn(1, 9)) }
-    var endP by remember { mutableIntStateOf(initial?.endPeriod ?: (defaultStartPeriod + 1).coerceIn(1, 10)) }
+    var startP by remember { mutableIntStateOf(initStartP) }
+    var endP by remember { mutableIntStateOf(initEndP) }
+    var startTimeText by remember {
+        mutableStateOf(
+            if (initial != null) "%02d:%02d".format(initial.startHour, initial.startMinute)
+            else defStart.startLabel()
+        )
+    }
+    var endTimeText by remember {
+        mutableStateOf(
+            if (initial != null) "%02d:%02d".format(initial.endHour, initial.endMinute)
+            else defEnd.endLabel()
+        )
+    }
     var parity by remember { mutableIntStateOf(initial?.weekParity ?: 0) }
     var colorIdx by remember { mutableIntStateOf(initial?.colorIndex ?: (dow % COURSE_PALETTES.size)) }
     var err by remember { mutableStateOf<String?>(null) }
 
+    fun syncClockFromPeriods(sp: Int, ep: Int) {
+        val (s, e) = CampusPrefs.periodRangeTimes(sp, ep, periods)
+        startTimeText = s.startLabel()
+        endTimeText = e.endLabel()
+    }
+
     val dayLabels = listOf("一", "二", "三", "四", "五", "六", "日")
     val parityLabels = listOf("每周", "单周", "双周")
-    val (pStart, pEnd) = CampusPrefs.periodRangeTimes(startP, endP)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -845,29 +1258,26 @@ private fun CourseEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; err = null },
-                    label = { Text("课程名称（如：高等数学）") },
+                    label = { Text("课程名称（如：微积分）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = location,
                     onValueChange = { location = it },
-                    label = { Text("上课教室（如：三教204）") },
+                    label = { Text("上课教室（如：教西D303）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Text("星期", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6B4776))
+                Text("星期", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     dayLabels.forEachIndexed { idx, lb ->
                         val d = idx + 1
                         Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { dow = d },
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { dow = d },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (dow == d) Color(0xFFEB72A8) else Color(0x18B57AE6),
+                            color = if (dow == d) Color(0xFFEB72A8) else Color(0x22B57AE6),
                         ) {
                             Text(
                                 text = lb,
@@ -875,32 +1285,30 @@ private fun CourseEditorDialog(
                                 textAlign = TextAlign.Center,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (dow == d) Color.White else Color(0xFF5D3B6B),
+                                color = if (dow == d) Color.White else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
                 }
 
-                // 节次选择
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "第 $startP–$endP 节（${pStart.startLabel()}–${pEnd.endLabel()}）",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF4B2856),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(text = "第 $startP–$endP 节", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = {
+                            val len = (endP - startP).coerceAtLeast(0)
                             startP = (startP - 1).coerceAtLeast(1)
-                            if (endP < startP) endP = startP
+                            endP = (startP + len).coerceAtMost(10)
+                            syncClockFromPeriods(startP, endP)
                         }) { Text("早1节") }
                         TextButton(onClick = {
+                            val len = (endP - startP).coerceAtLeast(0)
                             startP = (startP + 1).coerceAtMost(10)
-                            if (endP < startP) endP = startP
+                            endP = (startP + len).coerceAtMost(10)
+                            syncClockFromPeriods(startP, endP)
                         }) { Text("晚1节") }
                     }
                 }
@@ -910,42 +1318,60 @@ private fun CourseEditorDialog(
                         Surface(
                             modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
                                 endP = (startP + len - 1).coerceAtMost(10)
+                                syncClockFromPeriods(startP, endP)
                             },
                             shape = RoundedCornerShape(999.dp),
-                            color = if (selected) Color(0xFFEB72A8) else Color(0x1CEB76AA),
+                            color = if (selected) Color(0xFFEB72A8) else Color(0x20EB76AA),
                         ) {
                             Text(
                                 lb,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) Color.White else Color(0xFF8B3363),
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
                 }
 
-                // 单双周 + 颜色
+                // 可自由微调的上下课精确时钟
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = startTimeText,
+                        onValueChange = { startTimeText = it; err = null },
+                        label = { Text("上课时间") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = endTimeText,
+                        onValueChange = { endTimeText = it; err = null },
+                        label = { Text("下课时间") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     parityLabels.forEachIndexed { i, lb ->
                         Surface(
                             modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { parity = i },
                             shape = RoundedCornerShape(999.dp),
-                            color = if (parity == i) Color(0xFF9C6DE4) else Color(0x189C6DE4),
+                            color = if (parity == i) Color(0xFF9C6DE4) else Color(0x209C6DE4),
                         ) {
                             Text(
                                 lb,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (parity == i) Color.White else Color(0xFF5D3A86),
+                                color = if (parity == i) Color.White else MaterialTheme.colorScheme.secondary,
                             )
                         }
                     }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("晶格颜色", fontSize = 12.sp, color = Color(0xFF6B4776))
+                    Text("晶格颜色", fontSize = 12.sp)
                     COURSE_PALETTES.forEachIndexed { idx, p ->
                         Box(
                             modifier = Modifier
@@ -953,7 +1379,7 @@ private fun CourseEditorDialog(
                                 .clip(CircleShape)
                                 .background(p.accent)
                                 .then(
-                                    if (colorIdx == idx) Modifier.border(2.5.dp, Color(0xFF321B3A), CircleShape)
+                                    if (colorIdx == idx) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                                     else Modifier
                                 )
                                 .clickable { colorIdx = idx }
@@ -971,26 +1397,31 @@ private fun CourseEditorDialog(
                     err = "请填写课程名称♪"
                     return@TextButton
                 }
-                val (sTime, eTime) = CampusPrefs.periodRangeTimes(startP, endP)
+                val s = CampusPrefs.parseHm(startTimeText)
+                val e = CampusPrefs.parseHm(endTimeText)
+                if (s == null || e == null) {
+                    err = "上下课时间请填 HH:mm（如 08:30）"
+                    return@TextButton
+                }
                 val entity = (initial ?: CourseEntity(
                     name = n,
                     dayOfWeek = dow,
                     startPeriod = startP,
                     endPeriod = endP,
-                    startHour = sTime.startHour,
-                    startMinute = sTime.startMinute,
-                    endHour = eTime.endHour,
-                    endMinute = eTime.endMinute,
+                    startHour = s.first,
+                    startMinute = s.second,
+                    endHour = e.first,
+                    endMinute = e.second,
                 )).copy(
                     name = n,
                     location = location.trim(),
                     dayOfWeek = dow,
                     startPeriod = startP,
                     endPeriod = endP,
-                    startHour = sTime.startHour,
-                    startMinute = sTime.startMinute,
-                    endHour = eTime.endHour,
-                    endMinute = eTime.endMinute,
+                    startHour = s.first,
+                    startMinute = s.second,
+                    endHour = e.first,
+                    endMinute = e.second,
                     weekParity = parity,
                     colorIndex = colorIdx,
                 )
