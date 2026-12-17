@@ -1,0 +1,192 @@
+package io.github.devoteeofelysia.companion.exact
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.campus.CampusAlarmScheduler
+import io.github.devoteeofelysia.companion.notify.CompanionNotifier
+import io.github.devoteeofelysia.companion.notify.NotificationRunner
+import io.github.devoteeofelysia.companion.notify.ReminderRinger
+import io.github.devoteeofelysia.companion.reminder.ReminderEngine
+import io.github.devoteeofelysia.companion.reminder.ReminderScheduler
+import io.github.devoteeofelysia.companion.study.StudyMonitorService
+import io.github.devoteeofelysia.companion.study.StudyPhase
+import io.github.devoteeofelysia.companion.work.NotificationScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * 系统级 AlarmManager 精准唤醒接收器：
+ * 即使应用完全关闭、锁屏或被划掉后台，只要系统闹钟到点即拉起进程并完成提醒/问候/督学。
+ */
+class ExactAlarmReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val kind = intent.getStringExtra(ExactAlarmScheduler.EXTRA_KIND) ?: return
+        val id = intent.getLongExtra(ExactAlarmScheduler.EXTRA_ID, 0L)
+        val tag = intent.getStringExtra(ExactAlarmScheduler.EXTRA_TAG).orEmpty()
+
+        val pending = goAsync()
+        val pm = context.getSystemService(PowerManager::class.java)
+        val wakeLock = runCatching {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "elysia:exact_alarm")?.apply {
+                acquire(25_000L)
+            }
+        }.getOrNull()
+
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val app = context.applicationContext as? CompanionApp ?: return@launch
+                CompanionNotifier.ensureChannel(context)
+                when (kind) {
+                    ExactAlarmScheduler.KIND_REMINDER -> handleReminder(context, app, id)
+                    ExactAlarmScheduler.KIND_GREETING -> handleGreeting(context, app, tag)
+                    ExactAlarmScheduler.KIND_DDL_24H -> handleDdl(context, app, id, isThreeHour = false)
+                    ExactAlarmScheduler.KIND_DDL_3H -> handleDdl(context, app, id, isThreeHour = true)
+                    ExactAlarmScheduler.KIND_CLASS_PRE -> handleClassPre(context, app, id)
+                    ExactAlarmScheduler.KIND_CLASS_AUTO_STUDY -> handleClassAutoStudy(context, app, id)
+                    ExactAlarmScheduler.KIND_STUDY_SCHEDULE -> handleStudySchedule(context, app)
+                }
+            } finally {
+                runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+                pending.finish()
+            }
+        }
+    }
+
+    private suspend fun handleReminder(context: Context, app: CompanionApp, id: Long) {
+        if (id <= 0L) return
+        val dao = app.container.db.reminderDao()
+        val reminder = dao.byId(id) ?: return
+        if (!reminder.enabled) return
+
+        val text = withTimeoutOrNull(8_000L) {
+            runCatching { ReminderEngine(app.container).compose(reminder) }.getOrNull()
+        } ?: "${reminder.title}的时间到啦，别忘了哦♪"
+
+        if (reminder.notify) {
+            CompanionNotifier.showReminder(
+                context = context,
+                notificationId = reminder.id.toInt(),
+                eventTitle = reminder.title,
+                text = text,
+                ring = reminder.ring,
+            )
+        }
+        if (reminder.ring) {
+            ReminderRinger.ring(context, seconds = 30)
+        }
+
+        val now = System.currentTimeMillis()
+        val updated = if (reminder.repeatType == "once") {
+            reminder.copy(enabled = false, lastFiredAt = now)
+        } else {
+            reminder.copy(lastFiredAt = now)
+        }
+        dao.update(updated)
+        ReminderScheduler.schedule(context, updated)
+    }
+
+    private suspend fun handleGreeting(context: Context, app: CompanionApp, type: String) {
+        val t = type.ifBlank { NotificationRunner.MORNING }
+        withTimeoutOrNull(18_000L) {
+            runCatching { NotificationRunner(app.container, context).run(t, force = false) }
+        }
+        NotificationScheduler.scheduleNext(context, t)
+    }
+
+    private suspend fun handleDdl(context: Context, app: CompanionApp, id: Long, isThreeHour: Boolean) {
+        if (id <= 0L) return
+        val dao = app.container.db.ddlDao()
+        val ddl = dao.byId(id) ?: return
+        if (ddl.done) return
+        if (isThreeHour && ddl.reminded3h) return
+        if (!isThreeHour && ddl.reminded24h) return
+
+        val title = if (isThreeHour) {
+            "爱莉希雅 · DDL 仅剩 3 小时！"
+        } else {
+            "爱莉希雅 · 明天截止提醒 ♪"
+        }
+        val coursePrefix = if (ddl.course.isNotBlank()) "「${ddl.course}」" else ""
+        val body = if (isThreeHour) {
+            "${coursePrefix}《${ddl.title}》还有 3 小时就要截止啦！现在收尾还来得及，爱莉陪你一起冲刺好不好♪"
+        } else {
+            "${coursePrefix}《${ddl.title}》距离截止还有 24 小时哦，趁现在不慌不忙把它拿下吧♪"
+        }
+
+        CompanionNotifier.showCampusBanner(
+            context = context,
+            notificationId = (if (isThreeHour) 35_000 else 30_000) + (ddl.id % 4_000).toInt(),
+            title = title,
+            body = body,
+        )
+        dao.update(
+            if (isThreeHour) ddl.copy(reminded3h = true) else ddl.copy(reminded24h = true)
+        )
+    }
+
+    private suspend fun handleClassPre(context: Context, app: CompanionApp, id: Long) {
+        if (id <= 0L) return
+        val dao = app.container.db.courseDao()
+        val course = dao.byId(id) ?: return
+        val cfg = app.container.campusPrefs.config.value
+
+        val matchesWeek = when (course.weekParity) {
+            1 -> cfg.isOddWeek()
+            2 -> !cfg.isOddWeek()
+            else -> true
+        }
+        if (matchesWeek) {
+            val loc = if (course.location.isNotBlank()) " @${course.location}" else ""
+            val timeStr = "%02d:%02d".format(course.startHour, course.startMinute)
+            CompanionNotifier.showCampusBanner(
+                context = context,
+                notificationId = 40_000 + (course.id % 4_000).toInt(),
+                title = "爱莉希雅 · ${cfg.preClassReminderMinutes} 分钟后上课 ♪",
+                body = "下一节是「${course.name}」$loc（$timeStr 开始），带上水杯和好心情出发吧～",
+            )
+        }
+        // 自动重排下周同一节
+        CampusAlarmScheduler.scheduleCourse(context, course, cfg.preClassReminderMinutes, cfg.classAutoStudyLock)
+    }
+
+    private suspend fun handleClassAutoStudy(context: Context, app: CompanionApp, id: Long) {
+        if (id <= 0L) return
+        val dao = app.container.db.courseDao()
+        val course = dao.byId(id) ?: return
+        val cfg = app.container.campusPrefs.config.value
+        val matchesWeek = when (course.weekParity) {
+            1 -> cfg.isOddWeek()
+            2 -> !cfg.isOddWeek()
+            else -> true
+        }
+        if (cfg.classAutoStudyLock && matchesWeek) {
+            val studyStore = app.container.studyStore
+            if (studyStore.state.value.phase == StudyPhase.IDLE) {
+                val durMin = ((course.endHour * 60 + course.endMinute) -
+                    (course.startHour * 60 + course.startMinute)).coerceIn(30, 180)
+                studyStore.startFocus(minutes = durMin)
+                StudyMonitorService.syncRunning(context)
+                CompanionNotifier.showCampusBanner(
+                    context = context,
+                    notificationId = 45_000 + (course.id % 4_000).toInt(),
+                    title = "乐土自习室 · 上课自动守护中 ♪",
+                    body = "「${course.name}」开始啦，爱莉帮你暂时管好分心软件（$durMin 分钟），认真听讲哦～",
+                )
+            }
+        }
+        CampusAlarmScheduler.scheduleCourse(context, course, cfg.preClassReminderMinutes, cfg.classAutoStudyLock)
+    }
+
+    private fun handleStudySchedule(context: Context, app: CompanionApp) {
+        if (app.container.studyStore.config.value.scheduleEnabled) {
+            StudyMonitorService.syncRunning(context)
+            StudyMonitorService.scheduleNextAlarm(context, app.container.studyStore.config.value)
+        }
+    }
+}

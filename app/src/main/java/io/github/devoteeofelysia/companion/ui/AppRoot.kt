@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.BuildConfig
 import io.github.devoteeofelysia.companion.CompanionApp
+import io.github.devoteeofelysia.companion.ui.campus.DdlScreen
+import io.github.devoteeofelysia.companion.ui.campus.TimetableScreen
 import io.github.devoteeofelysia.companion.ui.chat.ChatScreen
 import io.github.devoteeofelysia.companion.ui.cost.CostScreen
 import io.github.devoteeofelysia.companion.ui.drawer.AppDrawerContent
@@ -92,6 +94,8 @@ fun AppRoot() {
                 screen == Screens.MEMORY || screen == Screens.DIARY -> MemoryDiaryScreen(
                     onBack = { screen = Screens.CHAT },
                 )
+                screen == Screens.DDL -> DdlScreen(onBack = { screen = Screens.CHAT })
+                screen == Screens.TIMETABLE -> TimetableScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.STUDY -> StudyScreen(
                     onBack = { screen = Screens.CHAT },
                     onFeynmanReview = { prompt ->

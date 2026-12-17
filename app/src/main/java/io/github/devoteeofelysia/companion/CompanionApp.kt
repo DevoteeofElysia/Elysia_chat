@@ -1,8 +1,10 @@
 package io.github.devoteeofelysia.companion
 
 import android.app.Application
+import io.github.devoteeofelysia.companion.campus.CampusAlarmScheduler
 import io.github.devoteeofelysia.companion.notify.CompanionNotifier
 import io.github.devoteeofelysia.companion.reminder.ReminderScheduler
+import io.github.devoteeofelysia.companion.study.StudyMonitorService
 import io.github.devoteeofelysia.companion.work.CleanupScheduler
 import io.github.devoteeofelysia.companion.work.NotificationScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +32,15 @@ class CompanionApp : Application() {
         }
         appScope.launch {
             runCatching { ReminderScheduler.rescheduleAll(this@CompanionApp, container.db.reminderDao()) }
+            runCatching {
+                CampusAlarmScheduler.rescheduleAll(
+                    this@CompanionApp,
+                    container.db.ddlDao(),
+                    container.db.courseDao(),
+                    container.campusPrefs,
+                )
+            }
+            runCatching { StudyMonitorService.scheduleNextAlarm(this@CompanionApp, container.studyStore.config.value) }
         }
     }
 }

@@ -1,6 +1,7 @@
 package io.github.devoteeofelysia.companion
 
 import android.content.Context
+import io.github.devoteeofelysia.companion.campus.CampusPrefs
 import io.github.devoteeofelysia.companion.data.backup.BackupManager
 import io.github.devoteeofelysia.companion.data.db.ElysiaDatabase
 import io.github.devoteeofelysia.companion.data.memory.DiaryEngine
@@ -28,6 +29,7 @@ class AppContainer(context: Context) {
     val settings: SettingsStore by lazy { SettingsStore(appContext) }
     val petStore: PetStore by lazy { PetStore(appContext) }
     val studyStore: StudyStore by lazy { StudyStore(appContext) }
+    val campusPrefs: CampusPrefs by lazy { CampusPrefs(appContext) }
     val keyVault: KeyVault by lazy { KeyVault(appContext) }
     val client: DeepSeekClient by lazy { DeepSeekClient { keyVault.load() } }
     val windowManager: WindowManager by lazy { WindowManager(db.summaryWindowDao()) }
@@ -35,7 +37,7 @@ class AppContainer(context: Context) {
         ChatRepository(db.sessionDao(), db.chatDao(), db.usageDao(), db.factDao(), windowManager)
     }
     val memoryInjector: MemoryInjector by lazy {
-        MemoryInjector(db.factDao(), db.summaryDao())
+        MemoryInjector(db.factDao(), db.summaryDao(), db.ddlDao())
     }
     val memoryEngine: MemoryEngine by lazy {
         MemoryEngine(

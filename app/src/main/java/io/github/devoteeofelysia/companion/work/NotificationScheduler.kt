@@ -1,18 +1,19 @@
 package io.github.devoteeofelysia.companion.work
 
 import android.content.Context
-import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import io.github.devoteeofelysia.companion.exact.ExactAlarmScheduler
 import io.github.devoteeofelysia.companion.notify.NotificationRunner
-import java.time.Duration
 import java.time.LocalDateTime
-import java.util.concurrent.TimeUnit
+import java.time.ZoneId
 
+/**
+ * 早安 / 晚安 / 久未联系问候升级为系统级 AlarmManager.setExactAndAllowWhileIdle，
+ * 不打开应用、锁屏待机也能准点弹出爱莉的问候。
+ */
 object NotificationScheduler {
-
-    private const val TAG = "companion_notify"
 
     fun ensureScheduled(context: Context) {
         scheduleNext(context, NotificationRunner.MORNING, 7, 30)
@@ -42,23 +43,25 @@ object NotificationScheduler {
     }
 
     private fun scheduleNext(context: Context, type: String, hour: Int, minute: Int) {
-        val delay = nextDelayMillis(hour, minute)
-        val request = OneTimeWorkRequestBuilder<CompanionNotificationWorker>()
-            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
-            .setInputData(workDataOf(CompanionNotificationWorker.KEY_TYPE to type))
-            .addTag(TAG)
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "notify_$type",
-            ExistingWorkPolicy.REPLACE,
-            request,
+        runCatching { WorkManager.getInstance(context).cancelUniqueWork("notify_$type") }
+        val triggerAt = nextTriggerMillis(hour, minute)
+        val intent = ExactAlarmScheduler.buildReceiverIntent(
+            context,
+            ExactAlarmScheduler.KIND_GREETING,
+            tag = type,
+        )
+        ExactAlarmScheduler.scheduleExactIdle(
+            context,
+            ExactAlarmScheduler.reqGreeting(type),
+            triggerAt,
+            intent,
         )
     }
 
-    private fun nextDelayMillis(hour: Int, minute: Int): Long {
+    private fun nextTriggerMillis(hour: Int, minute: Int): Long {
         val now = LocalDateTime.now()
         var target = now.toLocalDate().atTime(hour, minute)
         if (!target.isAfter(now)) target = target.plusDays(1)
-        return Duration.between(now, target).toMillis()
+        return target.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
 }

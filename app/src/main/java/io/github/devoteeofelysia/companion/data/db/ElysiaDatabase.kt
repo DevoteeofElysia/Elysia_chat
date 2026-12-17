@@ -19,8 +19,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProactiveNotificationLogEntity::class,
         ApiUsageEntity::class,
         ReminderEntity::class,
+        DdlEntity::class,
+        CourseEntity::class,
+        FlashcardEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class ElysiaDatabase : RoomDatabase() {
@@ -34,6 +37,9 @@ abstract class ElysiaDatabase : RoomDatabase() {
     abstract fun emotionDiaryDao(): EmotionDiaryDao
     abstract fun reminderDao(): ReminderDao
     abstract fun memoryVectorDao(): MemoryVectorDao
+    abstract fun ddlDao(): DdlDao
+    abstract fun courseDao(): CourseDao
+    abstract fun flashcardDao(): FlashcardDao
 
     companion object {
         private const val NAME = "elysia.db"
@@ -81,9 +87,59 @@ abstract class ElysiaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ddl_item` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`course` TEXT NOT NULL, " +
+                        "`due_at` INTEGER NOT NULL, " +
+                        "`done` INTEGER NOT NULL, " +
+                        "`calendar_event_id` INTEGER, " +
+                        "`source` TEXT NOT NULL, " +
+                        "`reminded_24h` INTEGER NOT NULL, " +
+                        "`reminded_3h` INTEGER NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ddl_item_due_at` ON `ddl_item` (`due_at`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ddl_item_done` ON `ddl_item` (`done`)")
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `course_slot` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`location` TEXT NOT NULL, " +
+                        "`day_of_week` INTEGER NOT NULL, " +
+                        "`start_period` INTEGER NOT NULL, " +
+                        "`end_period` INTEGER NOT NULL, " +
+                        "`start_hour` INTEGER NOT NULL, " +
+                        "`start_minute` INTEGER NOT NULL, " +
+                        "`end_hour` INTEGER NOT NULL, " +
+                        "`end_minute` INTEGER NOT NULL, " +
+                        "`week_parity` INTEGER NOT NULL, " +
+                        "`color_index` INTEGER NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_slot_day_of_week` ON `course_slot` (`day_of_week`)")
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `flashcard` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`front` TEXT NOT NULL, " +
+                        "`back` TEXT NOT NULL, " +
+                        "`tag` TEXT NOT NULL, " +
+                        "`next_review_at` INTEGER NOT NULL, " +
+                        "`interval_days` INTEGER NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_flashcard_next_review_at` ON `flashcard` (`next_review_at`)")
+            }
+        }
+
         fun build(context: Context): ElysiaDatabase =
             Room.databaseBuilder(context, ElysiaDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

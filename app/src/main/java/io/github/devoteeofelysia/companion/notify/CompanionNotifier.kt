@@ -20,6 +20,7 @@ object CompanionNotifier {
     const val CHANNEL_ID = "companion_messages"
     const val REMINDER_CHANNEL_ID = "reminder_notify"
     const val REMINDER_ALARM_CHANNEL_ID = "reminder_alarm"
+    const val CAMPUS_CHANNEL_ID = "campus_alerts"
     private const val TITLE = "爱莉希雅给你留了句话"
 
     fun ensureChannel(context: Context) {
@@ -57,6 +58,18 @@ object CompanionNotifier {
             setSound(null, null)
         }
         manager.createNotificationChannel(alarm)
+
+        val campus = NotificationChannel(
+            CAMPUS_CHANNEL_ID,
+            "学业课表与 DDL 提醒",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "课前 10 分钟与 DDL 截止前 24h/3h 爱莉仿短信提醒"
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 180, 110, 180)
+        }
+        manager.createNotificationChannel(campus)
     }
 
     fun hasPermission(context: Context): Boolean =
@@ -115,7 +128,8 @@ object CompanionNotifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val builder = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+        val channel = if (ring) REMINDER_ALARM_CHANNEL_ID else REMINDER_CHANNEL_ID
+        val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_elysia)
             .setContentTitle(eventTitle)
             .setContentText(text)
@@ -146,5 +160,40 @@ object CompanionNotifier {
         }
 
         NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+    }
+
+    /** 学业提醒（DDL 倒计时 / 课前 10 分钟）：仿短信高优先级顶部横幅。 */
+    fun showCampusBanner(
+        context: Context,
+        notificationId: Int,
+        title: String,
+        body: String,
+    ) {
+        if (!hasPermission(context)) return
+        ensureChannel(context)
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            notificationId,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        val notification = NotificationCompat.Builder(context, CAMPUS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_elysia)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+
+        NotificationManagerCompat.from(context).notify(notificationId, notification)
     }
 }

@@ -1,5 +1,6 @@
 package io.github.devoteeofelysia.companion.data.memory
 
+import io.github.devoteeofelysia.companion.data.db.DdlDao
 import io.github.devoteeofelysia.companion.data.db.FactDao
 import io.github.devoteeofelysia.companion.data.db.SummaryDao
 import java.text.SimpleDateFormat
@@ -7,16 +8,20 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 把记忆拼成注入块。默认预算 1200 字符，超了优先砍情景记忆、再砍旧摘要。
+ * 把记忆与近期未完成学业 DDL 拼成注入块。默认预算 1200 字符，超了优先砍情景记忆、再砍旧摘要。
  */
 class MemoryInjector(
     private val factDao: FactDao,
     private val summaryDao: SummaryDao,
+    private val ddlDao: DdlDao? = null,
 ) {
     private val dayFormat = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
 
     suspend fun build(query: String, maxChars: Int = 1200): String {
         val now = System.currentTimeMillis()
+        val upcomingDdls = runCatching {
+            ddlDao?.upcoming(now + 7L * 86_400_000L, 6).orEmpty()
+        }.getOrDefault(emptyList())
         val facts = factDao.active(now, 20)
         val recent = summaryDao.recent(3)
         val hitFacts = if (query.isNotBlank()) factDao.search(query, now, 5) else emptyList()
@@ -29,6 +34,13 @@ class MemoryInjector(
         val extraSummaries = hitSummaries.filter { it.id !in injectedSummaryIds }
 
         val sb = StringBuilder()
+        if (upcomingDdls.isNotEmpty()) {
+            sb.appendLine("【未来 7 天学业 DDL】")
+            upcomingDdls.forEach { d ->
+                val c = if (d.course.isNotBlank()) "[${d.course}] " else ""
+                sb.appendLine("- $c${d.title}（截止 ${dayFormat.format(Date(d.dueAt))}）")
+            }
+        }
         if (facts.isNotEmpty()) {
             sb.appendLine("【长期事实】")
             facts.forEach { f ->

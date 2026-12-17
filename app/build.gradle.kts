@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.devoteeofelysia.companion"
         minSdk = 34
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.5.0"
+        versionCode = 11
+        versionName = "1.6.0"
     }
 
     signingConfigs {
@@ -98,6 +98,7 @@ dependencies {
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.mlkit.text.chinese)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
 

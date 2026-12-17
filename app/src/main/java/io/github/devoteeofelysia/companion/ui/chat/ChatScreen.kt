@@ -83,10 +83,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.R
+import io.github.devoteeofelysia.companion.campus.PhotoOcrHelper
 import io.github.devoteeofelysia.companion.data.db.ChatMessageEntity
 import io.github.devoteeofelysia.companion.data.db.ChatSessionEntity
+import io.github.devoteeofelysia.companion.data.db.FlashcardEntity
 import io.github.devoteeofelysia.companion.data.repo.ChatRepository
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.pet.ElysiaPetOverlayService
+import io.github.devoteeofelysia.companion.pet.PetTrigger
 import io.github.devoteeofelysia.companion.speech.ElysiaVoiceClient
 import io.github.devoteeofelysia.companion.ui.theme.CrystalBlue
 import io.github.devoteeofelysia.companion.ui.theme.ElysiaAvatar
@@ -189,6 +193,8 @@ fun ChatScreen(
     var showSessionMenu by remember { mutableStateOf(false) }
     var showSessionList by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showPhotoOcr by remember { mutableStateOf(false) }
+    var savedFlashcardMsgIds by remember { mutableStateOf(setOf<Long>()) }
     var testing by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf<String?>(null) }
 
@@ -422,6 +428,7 @@ fun ChatScreen(
                     ChatInputBar(
                         state = state,
                         viewModel = viewModel,
+                        onOpenPhotoOcr = { showPhotoOcr = true },
                     )
                 }
             },
@@ -477,12 +484,35 @@ fun ChatScreen(
                         listState = listState,
                         voiceWaiting = ttsEnabled && voiceMode == SettingsStore.VOICE_ELYSIA,
                         voiceBusy = voiceBusy,
+                        savedFlashcardMsgIds = savedFlashcardMsgIds,
                         onCopy = {
                             clipboard.setText(AnnotatedString(it))
                             Toast.makeText(context, "收进剪贴板啦♪", Toast.LENGTH_SHORT).show()
                         },
                         onSelectCopy = { selectCopyText = it },
                         onSpeak = { text, id -> speak(text, id) },
+                        onSaveFlashcard = { msgId, front, back ->
+                            scope.launch {
+                                val nextReview = System.currentTimeMillis() + 86_400_000L
+                                app.container.db.flashcardDao().insert(
+                                    FlashcardEntity(
+                                        front = front.take(300),
+                                        back = back.take(1200),
+                                        tag = "拍题复习卡",
+                                        nextReviewAt = nextReview,
+                                    )
+                                )
+                                savedFlashcardMsgIds = savedFlashcardMsgIds + msgId
+                                app.container.petStore.applyInteraction(affectionDelta = 5, moodDelta = 6)
+                                Toast.makeText(context, "已收入爱莉的复习闪卡，明天抽考你哦♪", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onAskAnotherWay = {
+                            if (!state.streaming && state.hasKey) {
+                                viewModel.onInputChange("爱莉，这道题能换一种更简便的解法再给我讲一遍吗？♪")
+                                viewModel.send()
+                            }
+                        },
                         hiddenId = pendingVoiceId,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -566,6 +596,22 @@ fun ChatScreen(
         )
     }
 
+    if (showPhotoOcr) {
+        PhotoOcrDialog(
+            onSend = { composed ->
+                showPhotoOcr = false
+                if (state.hasKey) {
+                    viewModel.onInputChange(composed)
+                    viewModel.send()
+                } else {
+                    viewModel.onInputChange(composed)
+                    showKeyDialog = true
+                }
+            },
+            onDismiss = { showPhotoOcr = false },
+        )
+    }
+
     if (showKeyDialog) {
         ApiKeyDialog(
             hasKey = state.hasKey,
@@ -601,6 +647,7 @@ fun ChatScreen(
 private fun ChatInputBar(
     state: ChatUiState,
     viewModel: ChatViewModel,
+    onOpenPhotoOcr: () -> Unit,
 ) {
     val palette = LocalElysiaPalette.current
     val last = state.messages.lastOrNull()
@@ -637,9 +684,30 @@ private fun ChatInputBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // 拍题 / 拍板书离线 OCR 快捷入口
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    PinkPrimary.copy(alpha = 0.18f),
+                                    IrisPurple.copy(alpha = 0.18f),
+                                )
+                            )
+                        )
+                        .border(1.dp, PinkPrimary.copy(alpha = 0.30f), CircleShape)
+                        .clickable(enabled = !state.streaming, onClick = onOpenPhotoOcr),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text = "📷", style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.width(8.dp))
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -711,9 +779,12 @@ private fun MessageList(
     listState: LazyListState,
     voiceWaiting: Boolean,
     voiceBusy: Boolean,
+    savedFlashcardMsgIds: Set<Long>,
     onCopy: (String) -> Unit,
     onSelectCopy: (String) -> Unit,
     onSpeak: (String, Long) -> Unit,
+    onSaveFlashcard: (Long, String, String) -> Unit,
+    onAskAnotherWay: () -> Unit,
     hiddenId: Long,
     modifier: Modifier = Modifier,
 ) {
@@ -749,13 +820,17 @@ private fun MessageList(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(count = bubbles.size, key = { bubbles[it].key }) { index ->
+            val b = bubbles[index]
             BubbleRow(
-                bubble = bubbles[index],
+                bubble = b,
                 voiceWaiting = voiceWaiting,
                 voiceBusy = voiceBusy,
+                flashcardSaved = b.messageId in savedFlashcardMsgIds,
                 onCopy = onCopy,
                 onSelectCopy = onSelectCopy,
                 onSpeak = onSpeak,
+                onSaveFlashcard = { front, back -> onSaveFlashcard(b.messageId, front, back) },
+                onAskAnotherWay = onAskAnotherWay,
             )
         }
     }
@@ -767,9 +842,12 @@ private fun BubbleRow(
     bubble: Bubble,
     voiceWaiting: Boolean,
     voiceBusy: Boolean,
+    flashcardSaved: Boolean,
     onCopy: (String) -> Unit,
     onSelectCopy: (String) -> Unit,
     onSpeak: (String, Long) -> Unit,
+    onSaveFlashcard: (String, String) -> Unit,
+    onAskAnotherWay: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val text = bubble.text
@@ -786,26 +864,35 @@ private fun BubbleRow(
                 UserMessageBubble(bubble = bubble, onLongClick = longPress)
             }
         } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.Top,
-            ) {
-                ElysiaAvatar(size = 34.dp, ringWidth = 1.8.dp)
-                Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    ElysiaAvatar(size = 34.dp, ringWidth = 1.8.dp)
+                    Spacer(Modifier.width(8.dp))
 
-                if (bubble.sticker != null) {
-                    Image(
-                        painter = painterResource(bubble.sticker),
-                        contentDescription = "表情",
-                        modifier = Modifier.height(124.dp),
-                        contentScale = ContentScale.Fit,
-                    )
-                } else {
-                    ElysiaMessageBubble(
-                        bubble = bubble,
-                        voiceWaiting = voiceWaiting,
-                        onLongClick = longPress,
+                    if (bubble.sticker != null) {
+                        Image(
+                            painter = painterResource(bubble.sticker),
+                            contentDescription = "表情",
+                            modifier = Modifier.height(124.dp),
+                            contentScale = ContentScale.Fit,
+                        )
+                    } else {
+                        ElysiaMessageBubble(
+                            bubble = bubble,
+                            voiceWaiting = voiceWaiting,
+                            onLongClick = longPress,
+                        )
+                    }
+                }
+                if (!bubble.streaming && !text.isNullOrBlank() && !bubble.ocrQuestionContext.isNullOrBlank()) {
+                    ElysiaStudyNoteFooter(
+                        saved = flashcardSaved,
+                        onSaveFlashcard = { onSaveFlashcard(bubble.ocrQuestionContext, text) },
+                        onAskAnotherWay = onAskAnotherWay,
                     )
                 }
             }
@@ -818,6 +905,11 @@ private fun BubbleRow(
                 onSpeak = {
                     menu = false
                     onSpeak(text, bubble.messageId)
+                },
+                onSaveFlashcard = {
+                    menu = false
+                    val front = bubble.ocrQuestionContext ?: "爱莉讲解要点"
+                    onSaveFlashcard(front, text)
                 },
                 onCopyAll = {
                     menu = false
@@ -838,6 +930,7 @@ private fun ElysiaBubbleMenuDialog(
     isAssistant: Boolean,
     voiceBusy: Boolean,
     onSpeak: () -> Unit,
+    onSaveFlashcard: () -> Unit,
     onCopyAll: () -> Unit,
     onSelectCopy: () -> Unit,
     onDismiss: () -> Unit,
@@ -885,6 +978,14 @@ private fun ElysiaBubbleMenuDialog(
                         accentBg = palette.pillPinkBg,
                         accentFg = palette.pillPinkFg,
                         onClick = onSpeak,
+                    )
+                    ElysiaMenuActionRow(
+                        title = "★ 收进爱莉复习卡",
+                        subtitle = "存成知识点闪卡，考前让爱莉抽背你♪",
+                        enabled = true,
+                        accentBg = palette.pillTealBg,
+                        accentFg = palette.pillTealFg,
+                        onClick = onSaveFlashcard,
                     )
                 }
 
@@ -1347,6 +1448,11 @@ private fun ElysiaClearChatDialog(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserMessageBubble(bubble: Bubble, onLongClick: () -> Unit) {
+    val parsedOcr = remember(bubble.text) { PhotoOcrHelper.parseUserMessage(bubble.text) }
+    if (parsedOcr != null) {
+        UserOcrPhotoBubble(parsed = parsedOcr, onLongClick = onLongClick)
+        return
+    }
     val palette = LocalElysiaPalette.current
     val shape = RoundedCornerShape(
         topStart = 18.dp,
@@ -1667,6 +1773,7 @@ private data class Bubble(
     val sticker: Int? = null,
     val avatar: Boolean = false,
     val streaming: Boolean = false,
+    val ocrQuestionContext: String? = null,
 )
 
 /**
@@ -1706,8 +1813,11 @@ private val StickerMap = mapOf(
 
 private fun buildBubbles(messages: List<ChatMessageEntity>, hiddenId: Long = 0L): List<Bubble> {
     val result = mutableListOf<Bubble>()
+    var lastUserOcrText: String? = null
     messages.forEach { message ->
         if (message.role == "user") {
+            val parsed = PhotoOcrHelper.parseUserMessage(message.content)
+            lastUserOcrText = parsed?.ocrText?.ifBlank { parsed.instruction }
             result += Bubble(
                 key = "u${message.id}",
                 isUser = true,
@@ -1768,7 +1878,9 @@ private fun buildBubbles(messages: List<ChatMessageEntity>, hiddenId: Long = 0L)
             text = text,
             avatar = true,
             streaming = message.status == "streaming",
+            ocrQuestionContext = lastUserOcrText,
         )
+        lastUserOcrText = null
     }
     return result
 }

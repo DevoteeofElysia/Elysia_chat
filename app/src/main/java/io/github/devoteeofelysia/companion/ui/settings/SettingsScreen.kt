@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.BuildConfig
 import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.exact.ExactAlarmScheduler
 import io.github.devoteeofelysia.companion.notify.CompanionNotifier
 import io.github.devoteeofelysia.companion.notify.NotificationRunner
 import io.github.devoteeofelysia.companion.reminder.ReminderScheduler
@@ -160,7 +161,53 @@ fun SettingsScreen(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 0. 爱莉悬浮桌宠开关与全套参数
+                // 0. 后台精准唤醒自检（不打开应用也准点响铃/发消息）
+                val exactReady = ExactAlarmScheduler.canScheduleExactAlarms(context)
+                val batteryReady = ExactAlarmScheduler.isIgnoringBatteryOptimizations(context)
+                ElysiaGlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ElysiaIcons.Bell(tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "后台精准唤醒（关应用也准点）",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ElysiaPillBadge(
+                            text = if (exactReady && batteryReady) "● 已全面就绪" else "待完善",
+                            containerColor = if (exactReady && batteryReady) palette.pillTealBg else palette.pillPinkBg,
+                            contentColor = if (exactReady && batteryReady) palette.pillTealFg else palette.pillPinkFg,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "闹钟、早晚安问候、DDL 和课前提醒均已改用系统级 AlarmManager。开启下面两项即可穿透锁屏与后台省电：",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { ExactAlarmScheduler.openExactAlarmSettings(context) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (exactReady) "✓ 精准闹钟已开" else "开启精准闹钟")
+                        }
+                        OutlinedButton(
+                            onClick = { ExactAlarmScheduler.openBatteryOptimizationSettings(context) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (batteryReady) "✓ 已忽略电池优化" else "放行电池优化")
+                        }
+                    }
+                }
+
+                // 0.5 爱莉悬浮桌宠开关与全套参数
                 PetSettingsSection()
 
                 // 1. 语音与爱莉音色卡片

@@ -21,9 +21,12 @@ import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.MainActivity
 import io.github.devoteeofelysia.companion.R
 import io.github.devoteeofelysia.companion.data.db.FactEntity
+import io.github.devoteeofelysia.companion.exact.ExactAlarmScheduler
 import io.github.devoteeofelysia.companion.pet.ElysiaPetOverlayService
 import io.github.devoteeofelysia.companion.pet.PetTrigger
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -372,12 +375,35 @@ class StudyMonitorService : Service() {
         fun syncRunning(context: Context) {
             val appCtx = context.applicationContext as? CompanionApp ?: return
             val store = appCtx.container.studyStore
-            val needRun = store.state.value.phase != StudyPhase.IDLE || store.config.value.scheduleEnabled
+            val cfg = store.config.value
+            scheduleNextAlarm(appCtx, cfg)
+            val needRun = store.state.value.phase != StudyPhase.IDLE || cfg.scheduleEnabled
             if (needRun) {
-                appCtx.startForegroundService(Intent(appCtx, StudyMonitorService::class.java))
+                runCatching { appCtx.startForegroundService(Intent(appCtx, StudyMonitorService::class.java)) }
             } else {
                 appCtx.stopService(Intent(appCtx, StudyMonitorService::class.java))
             }
+        }
+
+        fun scheduleNextAlarm(context: Context, cfg: StudyConfig) {
+            val intent = ExactAlarmScheduler.buildReceiverIntent(
+                context,
+                ExactAlarmScheduler.KIND_STUDY_SCHEDULE,
+            )
+            if (!cfg.scheduleEnabled) {
+                ExactAlarmScheduler.cancel(context, ExactAlarmScheduler.REQ_STUDY_SCHEDULE, intent)
+                return
+            }
+            val now = LocalDateTime.now()
+            var target = now.toLocalDate().atTime(cfg.scheduleStartHour.coerceIn(0, 23), cfg.scheduleStartMinute.coerceIn(0, 59))
+            if (!target.isAfter(now)) target = target.plusDays(1)
+            val triggerAt = target.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            ExactAlarmScheduler.scheduleExactIdle(
+                context,
+                ExactAlarmScheduler.REQ_STUDY_SCHEDULE,
+                triggerAt,
+                intent,
+            )
         }
     }
 }
