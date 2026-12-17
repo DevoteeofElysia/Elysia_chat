@@ -377,7 +377,7 @@ private fun TimetableTopBar(
             Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onWeekClick).padding(horizontal = 4.dp)) {
                 Text(
-                    text = "第 $weekNumber 周 ▾",
+                    text = "时光课表 · 第 $weekNumber 周 ▾",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFF2D1835),

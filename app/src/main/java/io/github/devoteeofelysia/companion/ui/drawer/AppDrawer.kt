@@ -90,13 +90,13 @@ fun AppDrawerContent(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "爱莉希雅 · 陪伴",
+                            text = "Eternal",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "逐火英杰 · 第 II 位",
+                            text = "爱莉希雅 · 永恒陪伴",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.subtitleColor,
                         )
@@ -120,14 +120,11 @@ fun AppDrawerContent(
                 DrawerEntry("乐土自习室", current == Screens.STUDY, { onSelect(Screens.STUDY) }) { tint ->
                     ElysiaIcons.Crystal(tint)
                 }
-                DrawerEntry("星晶 DDL", current == Screens.DDL, { onSelect(Screens.DDL) }) { tint ->
+                DrawerEntry("流光日程", current == Screens.DDL, { onSelect(Screens.DDL) }) { tint ->
                     ElysiaIcons.Bell(tint)
                 }
-                DrawerEntry("晶格课表", current == Screens.TIMETABLE, { onSelect(Screens.TIMETABLE) }) { tint ->
+                DrawerEntry("时光课表", current == Screens.TIMETABLE, { onSelect(Screens.TIMETABLE) }) { tint ->
                     ElysiaIcons.Diary(tint)
-                }
-                DrawerEntry("心愿提醒", current == Screens.REMINDER, { onSelect(Screens.REMINDER) }) { tint ->
-                    ElysiaIcons.Bell(tint)
                 }
                 DrawerEntry("灵感开销", current == Screens.COST, { onSelect(Screens.COST) }) { tint ->
                     ElysiaIcons.Coin(tint)

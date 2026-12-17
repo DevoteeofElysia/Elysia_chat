@@ -367,7 +367,7 @@ fun DdlScreen(onBack: () -> Unit) {
                     deleteDdl(target)
                 }
             },
-            onSave = { title, course, dueAtMillis, syncToCal ->
+            onSave = { title, course, dueAtMillis, syncToCal, ringAtDue ->
                 showEditor = false
                 scope.launch {
                     val savedMsg = withContext(Dispatchers.IO) {
@@ -377,6 +377,7 @@ fun DdlScreen(onBack: () -> Unit) {
                             dueAt = dueAtMillis,
                             reminded24h = false,
                             reminded3h = false,
+                            ringAtDue = ringAtDue,
                         )
                         val rowId = if (base.id == 0L) ddlDao.insert(base) else {
                             ddlDao.update(base)
@@ -391,10 +392,11 @@ fun DdlScreen(onBack: () -> Unit) {
                             }
                         }
                         CampusAlarmScheduler.scheduleDdl(context, saved)
+                        val ringSuffix = if (ringAtDue) " + 到点全屏响铃" else ""
                         if (saved.calendarEventId != null) {
-                            "已保存《$title》并自动同步到手机自带日历 ♪"
+                            "已保存《$title》并同步到手机日历$ringSuffix ♪"
                         } else {
-                            "已保存《$title》，提前 24h / 3h 后台精准提醒 ♪"
+                            "已保存《$title》（提前 24h / 3h 提醒$ringSuffix）♪"
                         }
                     }
                     snackbar.showSnackbar(savedMsg)
@@ -440,7 +442,7 @@ private fun DdlTopBar(
             Spacer(Modifier.width(4.dp))
             Column {
                 Text(
-                    text = "星晶 DDL ♪",
+                    text = "流光日程 ♪",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFF2D1835),
@@ -562,7 +564,7 @@ private fun HeroCountdownCard(
                     color = Color.White,
                 ) {
                     Text(
-                        text = "+ 新建第一条 DDL ♪",
+                        text = "+ 新建第一条流光日程 ♪",
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -961,6 +963,9 @@ private fun TimelineDdlRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (item.ringAtDue && !item.done) {
+                            MiniBadge("🔔 响铃", Color(0x22B46CE6), Color(0xFF6B2CA0))
+                        }
                         if (isUrgent) {
                             MiniBadge(
                                 text = if (remainHours <= 0) "已逾期" else "剩 ${remainHours}h",
@@ -1073,7 +1078,7 @@ private fun DdlEditorDialog(
     hasCalPerm: Boolean,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
-    onSave: (title: String, course: String, dueAtMillis: Long, syncToCal: Boolean) -> Unit,
+    onSave: (title: String, course: String, dueAtMillis: Long, syncToCal: Boolean, ringAtDue: Boolean) -> Unit,
 ) {
     val initZdt = remember(initial) {
         if (initial != null) {
@@ -1088,13 +1093,14 @@ private fun DdlEditorDialog(
     var dateText by remember { mutableStateOf(initZdt.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)) }
     var timeText by remember { mutableStateOf("%02d:%02d".format(initZdt.hour, initZdt.minute)) }
     var syncCal by remember { mutableStateOf(defaultSyncCalendar) }
+    var ringAtDue by remember { mutableStateOf(initial?.ringAtDue ?: false) }
     var err by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (initial == null) "新建星晶 DDL ♪" else "编辑 DDL ♪",
+                if (initial == null) "新建流光日程 ♪" else "编辑流光日程 ♪",
                 fontWeight = FontWeight.Bold,
             )
         },
@@ -1164,6 +1170,24 @@ private fun DdlEditorDialog(
                         onCheckedChange = { syncCal = it },
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("到期全屏响铃闹钟", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "到点弹出闹铃页并响铃 30 秒（关应用也准时）",
+                            fontSize = 11.sp,
+                            color = Color(0xFF8A6994),
+                        )
+                    }
+                    Switch(
+                        checked = ringAtDue,
+                        onCheckedChange = { ringAtDue = it },
+                    )
+                }
                 err?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
@@ -1188,7 +1212,7 @@ private fun DdlEditorDialog(
                     .atZone(ZoneId.systemDefault())
                     .toInstant()
                     .toEpochMilli()
-                onSave(t, course.trim(), dueMillis, syncCal)
+                onSave(t, course.trim(), dueMillis, syncCal, ringAtDue)
             }) { Text("保存 ♪") }
         },
         dismissButton = {

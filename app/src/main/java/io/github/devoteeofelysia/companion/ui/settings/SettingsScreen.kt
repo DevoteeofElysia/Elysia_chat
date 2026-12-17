@@ -623,7 +623,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "爱莉希雅 · 陪伴 v${BuildConfig.VERSION_NAME}",
+                            text = "Eternal v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )

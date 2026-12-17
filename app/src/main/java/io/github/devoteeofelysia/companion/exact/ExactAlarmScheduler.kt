@@ -25,6 +25,7 @@ object ExactAlarmScheduler {
     const val KIND_GREETING = "greeting"
     const val KIND_DDL_24H = "ddl_24h"
     const val KIND_DDL_3H = "ddl_3h"
+    const val KIND_DDL_DUE_RING = "ddl_due_ring"
     const val KIND_CLASS_PRE = "class_pre"
     const val KIND_CLASS_AUTO_STUDY = "class_auto_study"
     const val KIND_STUDY_SCHEDULE = "study_schedule"
@@ -37,6 +38,7 @@ object ExactAlarmScheduler {
     }
     fun reqDdl24h(id: Long): Int = 300_000 + (id % 40_000).toInt()
     fun reqDdl3h(id: Long): Int = 350_000 + (id % 40_000).toInt()
+    fun reqDdlDueRing(id: Long): Int = 380_000 + (id % 19_000).toInt()
     fun reqClassPre(id: Long): Int = 400_000 + (id % 40_000).toInt()
     fun reqClassAutoStudy(id: Long): Int = 450_000 + (id % 40_000).toInt()
     const val REQ_STUDY_SCHEDULE = 500_001

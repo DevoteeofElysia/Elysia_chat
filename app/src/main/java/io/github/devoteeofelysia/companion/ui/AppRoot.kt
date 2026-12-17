@@ -35,7 +35,6 @@ import io.github.devoteeofelysia.companion.ui.drawer.AppDrawerContent
 import io.github.devoteeofelysia.companion.ui.drawer.Screens
 import io.github.devoteeofelysia.companion.ui.memory.MemoryDiaryScreen
 import io.github.devoteeofelysia.companion.ui.onboarding.OnboardingScreen
-import io.github.devoteeofelysia.companion.ui.reminder.RemindersScreen
 import io.github.devoteeofelysia.companion.ui.settings.ApiKeyScreen
 import io.github.devoteeofelysia.companion.ui.settings.PlaceholderScreen
 import io.github.devoteeofelysia.companion.ui.settings.SettingsScreen
@@ -103,13 +102,13 @@ fun AppRoot() {
                         screen = Screens.CHAT
                     },
                 )
-                screen == Screens.REMINDER -> RemindersScreen(onBack = { screen = Screens.CHAT })
+                screen == Screens.REMINDER -> DdlScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.COST -> CostScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.API_KEY -> ApiKeyScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.SETTINGS -> SettingsScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.ABOUT -> PlaceholderScreen(
-                    title = "关于",
-                    body = "爱莉希雅 · 陪伴 v${BuildConfig.VERSION_NAME}\n\n" +
+                    title = "关于 Eternal",
+                    body = "Eternal（爱莉希雅陪伴）v${BuildConfig.VERSION_NAME}\n\n" +
                         "非官方同人作品，与米哈游无任何关联。角色与相关美术素材版权归米哈游所有，" +
                         "仅个人非商业使用。\n\n开源协议：MIT",
                     onBack = { screen = Screens.CHAT },

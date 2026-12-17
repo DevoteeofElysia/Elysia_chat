@@ -47,6 +47,7 @@ class ExactAlarmReceiver : BroadcastReceiver() {
                     ExactAlarmScheduler.KIND_GREETING -> handleGreeting(context, app, tag)
                     ExactAlarmScheduler.KIND_DDL_24H -> handleDdl(context, app, id, isThreeHour = false)
                     ExactAlarmScheduler.KIND_DDL_3H -> handleDdl(context, app, id, isThreeHour = true)
+                    ExactAlarmScheduler.KIND_DDL_DUE_RING -> handleDdlDueRing(context, app, id)
                     ExactAlarmScheduler.KIND_CLASS_PRE -> handleClassPre(context, app, id)
                     ExactAlarmScheduler.KIND_CLASS_AUTO_STUDY -> handleClassAutoStudy(context, app, id)
                     ExactAlarmScheduler.KIND_STUDY_SCHEDULE -> handleStudySchedule(context, app)
@@ -128,6 +129,23 @@ class ExactAlarmReceiver : BroadcastReceiver() {
         dao.update(
             if (isThreeHour) ddl.copy(reminded3h = true) else ddl.copy(reminded24h = true)
         )
+    }
+
+    private suspend fun handleDdlDueRing(context: Context, app: CompanionApp, id: Long) {
+        if (id <= 0L) return
+        val dao = app.container.db.ddlDao()
+        val ddl = dao.byId(id) ?: return
+        if (ddl.done || !ddl.ringAtDue) return
+
+        val coursePrefix = if (ddl.course.isNotBlank()) "「${ddl.course}」" else ""
+        CompanionNotifier.showReminder(
+            context = context,
+            notificationId = 38_000 + (ddl.id % 1_900).toInt(),
+            eventTitle = "流光日程到点啦 · ${ddl.title}",
+            text = "${coursePrefix}《${ddl.title}》到约定时间啦，爱莉准时来叫你哦♪",
+            ring = true,
+        )
+        ReminderRinger.ring(context, seconds = 30)
     }
 
     private suspend fun handleClassPre(context: Context, app: CompanionApp, id: Long) {

@@ -80,7 +80,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "爱莉希雅 · 陪伴",
+                            text = "Eternal",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,

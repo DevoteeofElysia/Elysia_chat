@@ -21,6 +21,7 @@ data class DdlEntity(
     val source: String = "manual",
     @ColumnInfo(name = "reminded_24h") val reminded24h: Boolean = false,
     @ColumnInfo(name = "reminded_3h") val reminded3h: Boolean = false,
+    @ColumnInfo(name = "ring_at_due", defaultValue = "0") val ringAtDue: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
 )
 

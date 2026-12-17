@@ -76,7 +76,7 @@ object CalendarSyncManager {
         val eventTitle = (if (ddl.done) DONE_PREFIX else DDL_PREFIX) + ddl.title
         val desc = buildString {
             if (ddl.course.isNotBlank()) append("课程/分类：${ddl.course}\n")
-            append("由「爱莉希雅 · 陪伴」自动同步的学业 DDL ♪")
+            append("由「Eternal」自动同步的流光日程 ♪")
         }
         val startMillis = (ddl.dueAt - 30 * 60_000L).coerceAtLeast(System.currentTimeMillis() - 86_400_000L)
         val endMillis = ddl.dueAt
