@@ -128,6 +128,7 @@ fun ChatScreen(
     val clipboard = LocalClipboardManager.current
     val tts = app.container.tts
     val voiceClient = app.container.voiceClient
+    val miniMaxClient = app.container.miniMaxVoiceClient
     val ttsEnabled by remember { app.container.settings.ttsEnabled }
         .collectAsStateWithLifecycle(initialValue = false)
     val voiceMode by remember { app.container.settings.voiceMode }
@@ -141,24 +142,43 @@ fun ChatScreen(
     val voiceAuxRefsRaw by remember { app.container.settings.voiceAuxRefs }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_AUX_REFS)
     val voiceAuxRefs = remember(voiceAuxRefsRaw) { SettingsStore.parseAuxRefs(voiceAuxRefsRaw) }
+    val minimaxUrl by remember { app.container.settings.minimaxBaseUrl }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_MINIMAX_URL)
+    val minimaxVoiceId by remember { app.container.settings.minimaxVoiceId }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_MINIMAX_VOICE_ID)
+    val minimaxModel by remember { app.container.settings.minimaxModel }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_MINIMAX_MODEL)
 
-    val voiceBusy by voiceClient.isBusy.collectAsStateWithLifecycle()
+    val localBusy by voiceClient.isBusy.collectAsStateWithLifecycle()
+    val cloudBusy by miniMaxClient.isBusy.collectAsStateWithLifecycle()
+    val voiceBusy = localBusy || cloudBusy
     var pendingVoiceId by remember { mutableStateOf(0L) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val speak: (String, Long) -> Unit = { text, _ ->
         val chunk = text.trim()
         if (chunk.isNotEmpty()) {
-            if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-                val accepted = voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt, voiceAuxRefs) { error ->
-                    mainHandler.post {
-                        viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
+            when (voiceMode) {
+                SettingsStore.VOICE_ELYSIA -> {
+                    val accepted = voiceClient.speak(chunk, voiceUrl, voiceRef, voicePrompt, voiceAuxRefs) { error ->
+                        mainHandler.post {
+                            viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
+                        }
+                    }
+                    if (!accepted) {
+                        Toast.makeText(context, "爱莉还在念这一遍呢，听完再点吧♪", Toast.LENGTH_SHORT).show()
                     }
                 }
-                if (!accepted) {
-                    Toast.makeText(context, "爱莉还在念这一遍呢，听完再点吧♪", Toast.LENGTH_SHORT).show()
+                SettingsStore.VOICE_MINIMAX -> {
+                    val accepted = miniMaxClient.speak(chunk, minimaxUrl, minimaxVoiceId, minimaxModel) { error ->
+                        mainHandler.post {
+                            viewModel.setError("MiniMax 云端语音失败：${error.message ?: "未知错误"}")
+                        }
+                    }
+                    if (!accepted) {
+                        Toast.makeText(context, "爱莉还在念这一遍呢，听完再点吧♪", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            } else {
-                tts.speakChunk(chunk)
+                else -> tts.speakChunk(chunk)
             }
         }
     }
@@ -182,6 +202,7 @@ fun ChatScreen(
     LaunchedEffect(state.activeSessionId) {
         tts.stop()
         voiceClient.stop()
+        miniMaxClient.stop()
         pendingVoiceId = 0L
         spokenMessageId = null
         ttsStreamId = 0L
@@ -189,7 +210,7 @@ fun ChatScreen(
         ttsEndedId = 0L
     }
 
-    // 边生成边合成；整条完成后把音频拼起来一次播，播之前文字不出现
+    // 边生成边合成：本地模式拼整段播，MiniMax 云端模式并发预合成、首句一到立刻秒播
     LaunchedEffect(lastMessage?.id, lastMessage?.content?.length, lastMessage?.status, ttsEnabled) {
         val message = lastMessage ?: return@LaunchedEffect
         if (!ttsEnabled || message.role != "assistant") return@LaunchedEffect
@@ -207,9 +228,22 @@ fun ChatScreen(
         if (message.id != ttsStreamId) {
             ttsStreamId = message.id
             ttsSegmentCount = 0
-            // 只对本次新来的这条做"声音好了再出字"
-            pendingVoiceId = if (voiceMode == SettingsStore.VOICE_ELYSIA && ttsEnabled) message.id else 0L
-            if (voiceMode == SettingsStore.VOICE_ELYSIA) voiceClient.beginSession(message.id)
+            // 本地与云端爱莉音色均在首句语音就绪瞬间再显示文字
+            val isElysiaVoice = voiceMode == SettingsStore.VOICE_ELYSIA || voiceMode == SettingsStore.VOICE_MINIMAX
+            pendingVoiceId = if (isElysiaVoice && ttsEnabled) message.id else 0L
+            when (voiceMode) {
+                SettingsStore.VOICE_ELYSIA -> voiceClient.beginSession(message.id)
+                SettingsStore.VOICE_MINIMAX -> miniMaxClient.beginSession(
+                    session = message.id,
+                    onFirstReady = { mainHandler.post { pendingVoiceId = 0L } },
+                    onError = { error ->
+                        mainHandler.post {
+                            pendingVoiceId = 0L
+                            viewModel.setError("MiniMax 云端语音失败：${error.message ?: "未知错误"}")
+                        }
+                    },
+                )
+            }
         }
 
         if (message.status == "error" || message.status == "interrupted") {
@@ -218,43 +252,65 @@ fun ChatScreen(
 
         val sentences = splitForSpeech(message.content, message.status == "done")
 
-        if (voiceMode == SettingsStore.VOICE_ELYSIA) {
-            for (index in ttsSegmentCount until sentences.size) {
-                val (segText, pauseMs) = sentences[index]
-                voiceClient.addSegment(
-                    message.id,
-                    segText,
-                    voiceUrl,
-                    voiceRef,
-                    voicePrompt,
-                    voiceAuxRefs,
-                    pauseAfterMs = pauseMs,
-                )
-            }
-            if (sentences.size > ttsSegmentCount) ttsSegmentCount = sentences.size
+        when (voiceMode) {
+            SettingsStore.VOICE_ELYSIA -> {
+                for (index in ttsSegmentCount until sentences.size) {
+                    val (segText, pauseMs) = sentences[index]
+                    voiceClient.addSegment(
+                        message.id,
+                        segText,
+                        voiceUrl,
+                        voiceRef,
+                        voicePrompt,
+                        voiceAuxRefs,
+                        pauseAfterMs = pauseMs,
+                    )
+                }
+                if (sentences.size > ttsSegmentCount) ttsSegmentCount = sentences.size
 
-            if (message.status == "done" && ttsEndedId != message.id) {
-                ttsEndedId = message.id
-                voiceClient.endSession(
-                    session = message.id,
-                    onReady = { mainHandler.post { pendingVoiceId = 0L } },
-                    onError = { error ->
-                        mainHandler.post {
-                            pendingVoiceId = 0L
-                            viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
-                        }
-                    },
-                    fullTextForCache = message.content,
-                    baseUrl = voiceUrl,
-                    refPath = voiceRef,
-                    promptText = voicePrompt,
-                    auxRefPaths = voiceAuxRefs,
-                )
+                if (message.status == "done" && ttsEndedId != message.id) {
+                    ttsEndedId = message.id
+                    voiceClient.endSession(
+                        session = message.id,
+                        onReady = { mainHandler.post { pendingVoiceId = 0L } },
+                        onError = { error ->
+                            mainHandler.post {
+                                pendingVoiceId = 0L
+                                viewModel.setError("爱莉语音服务没连上：${error.message ?: "未知错误"}")
+                            }
+                        },
+                        fullTextForCache = message.content,
+                        baseUrl = voiceUrl,
+                        refPath = voiceRef,
+                        promptText = voicePrompt,
+                        auxRefPaths = voiceAuxRefs,
+                    )
+                }
             }
-        } else if (message.status == "done" && ttsEndedId != message.id) {
-            ttsEndedId = message.id
-            sentences.forEach { (segText, _) -> tts.speakChunk(segText) }
-            pendingVoiceId = 0L
+
+            SettingsStore.VOICE_MINIMAX -> {
+                for (index in ttsSegmentCount until sentences.size) {
+                    val (segText, _) = sentences[index]
+                    miniMaxClient.addSegment(message.id, segText, minimaxUrl, minimaxVoiceId, minimaxModel)
+                }
+                if (sentences.size > ttsSegmentCount) ttsSegmentCount = sentences.size
+
+                if (message.status == "done" && ttsEndedId != message.id) {
+                    ttsEndedId = message.id
+                    miniMaxClient.endSession(
+                        session = message.id,
+                        fullTextForCache = message.content,
+                        voiceId = minimaxVoiceId,
+                        model = minimaxModel,
+                    )
+                }
+            }
+
+            else -> if (message.status == "done" && ttsEndedId != message.id) {
+                ttsEndedId = message.id
+                sentences.forEach { (segText, _) -> tts.speakChunk(segText) }
+                pendingVoiceId = 0L
+            }
         }
     }
 
@@ -262,6 +318,7 @@ fun ChatScreen(
         onDispose {
             tts.stop()
             voiceClient.stop()
+            miniMaxClient.stop()
         }
     }
 
@@ -274,14 +331,18 @@ fun ChatScreen(
         .firstOrNull { it.id == state.activeSessionId }
         ?.title
         ?.takeIf { state.sessions.size > 1 }
+    val isCloudOrLocalElysia = voiceMode == SettingsStore.VOICE_ELYSIA || voiceMode == SettingsStore.VOICE_MINIMAX
     val topSubtitle = when {
-        state.streaming && voiceMode == SettingsStore.VOICE_ELYSIA && ttsEnabled -> "正在编织回复与语音♪"
+        state.streaming && isCloudOrLocalElysia && ttsEnabled -> "正在编织回复与语音♪"
         state.streaming -> "爱莉正在思考回复…♪"
+        activeSessionTitle != null && ttsEnabled && voiceMode == SettingsStore.VOICE_MINIMAX ->
+            "$activeSessionTitle · 云端语音已开"
         activeSessionTitle != null && ttsEnabled && voiceMode == SettingsStore.VOICE_ELYSIA ->
             "$activeSessionTitle · 爱莉音色已开启"
         activeSessionTitle != null -> "$activeSessionTitle · 在线陪伴♪"
         palette.isDark && ttsEnabled -> "星海下的真我 · 语音已开启♪"
         palette.isDark -> "星海下的真我 · 在线陪伴♪"
+        ttsEnabled && voiceMode == SettingsStore.VOICE_MINIMAX -> "粉色妖精小姐 · MiniMax 云端语音♪"
         ttsEnabled && voiceMode == SettingsStore.VOICE_ELYSIA -> "粉色妖精小姐 · 爱莉音色已开启♪"
         ttsEnabled -> "粉色妖精小姐 · 语音朗读中♪"
         else -> "粉色妖精小姐 · 在线陪伴♪"
@@ -335,6 +396,7 @@ fun ChatScreen(
                                     if (!next) {
                                         tts.stop()
                                         voiceClient.stop()
+                                        miniMaxClient.stop()
                                         pendingVoiceId = 0L
                                     }
                                 },

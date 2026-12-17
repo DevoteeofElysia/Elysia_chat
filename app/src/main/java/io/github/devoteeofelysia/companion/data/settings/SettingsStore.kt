@@ -46,6 +46,15 @@ class SettingsStore(private val context: Context) {
     val activeSessionId: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_ACTIVE_SESSION_ID]?.takeIf { it.isNotBlank() } ?: DEFAULT_SESSION_ID
     }
+    val minimaxBaseUrl: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_MINIMAX_URL]?.takeIf { it.isNotBlank() } ?: DEFAULT_MINIMAX_URL
+    }
+    val minimaxVoiceId: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_MINIMAX_VOICE_ID]?.takeIf { it.isNotBlank() } ?: DEFAULT_MINIMAX_VOICE_ID
+    }
+    val minimaxModel: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_MINIMAX_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_MINIMAX_MODEL
+    }
 
     suspend fun setModel(value: String) {
         context.dataStore.edit { it[KEY_MODEL] = value }
@@ -104,6 +113,18 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_ACTIVE_SESSION_ID] = sessionId }
     }
 
+    suspend fun setMiniMaxBaseUrl(value: String) {
+        context.dataStore.edit { it[KEY_MINIMAX_URL] = value.trim() }
+    }
+
+    suspend fun setMiniMaxVoiceId(value: String) {
+        context.dataStore.edit { it[KEY_MINIMAX_VOICE_ID] = value.trim() }
+    }
+
+    suspend fun setMiniMaxModel(value: String) {
+        context.dataStore.edit { it[KEY_MINIMAX_MODEL] = value.trim() }
+    }
+
     suspend fun resetVoiceDefaultsTo02A() {
         context.dataStore.edit {
             it[KEY_VOICE_REF] = DEFAULT_VOICE_REF
@@ -133,7 +154,12 @@ class SettingsStore(private val context: Context) {
         const val DEFAULT_DND_END = 6
         const val VOICE_SYSTEM = "system"
         const val VOICE_ELYSIA = "elysia"
+        const val VOICE_MINIMAX = "minimax"
         const val DEFAULT_VOICE_URL = "http://127.0.0.1:9880"
+        const val DEFAULT_MINIMAX_URL = "https://api.minimaxi.com/v1"
+        const val DEFAULT_MINIMAX_VOICE_ID = "elysia_02a_voice"
+        const val DEFAULT_MINIMAX_MODEL = "speech-02-turbo"
+        const val MINIMAX_MODEL_HD = "speech-02-hd"
 
         const val LEGACY_VOICE_REF = "E:\\GPT-SoVITS\\ref\\ref_seg.wav"
         const val LEGACY_VOICE_PROMPT = "暂且就叫她乐土答案室吧，是不是很简单易懂的名字？"
@@ -165,5 +191,8 @@ class SettingsStore(private val context: Context) {
         private val KEY_VOICE_PROMPT = stringPreferencesKey("voice_prompt")
         private val KEY_VOICE_AUX_REFS = stringPreferencesKey("voice_aux_refs")
         private val KEY_ACTIVE_SESSION_ID = stringPreferencesKey("active_session_id")
+        private val KEY_MINIMAX_URL = stringPreferencesKey("minimax_url")
+        private val KEY_MINIMAX_VOICE_ID = stringPreferencesKey("minimax_voice_id")
+        private val KEY_MINIMAX_MODEL = stringPreferencesKey("minimax_model")
     }
 }

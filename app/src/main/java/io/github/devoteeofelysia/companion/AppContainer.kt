@@ -14,6 +14,7 @@ import io.github.devoteeofelysia.companion.data.settings.SettingsStore
 import io.github.devoteeofelysia.companion.pet.PetStore
 import io.github.devoteeofelysia.companion.study.StudyStore
 import io.github.devoteeofelysia.companion.speech.ElysiaVoiceClient
+import io.github.devoteeofelysia.companion.speech.MiniMaxVoiceClient
 import io.github.devoteeofelysia.companion.speech.TtsSpeaker
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
@@ -68,6 +69,9 @@ class AppContainer(context: Context) {
 
     val tts: TtsSpeaker by lazy { TtsSpeaker(appContext) }
     val voiceClient: ElysiaVoiceClient by lazy { ElysiaVoiceClient(appContext) }
+    val miniMaxVoiceClient: MiniMaxVoiceClient by lazy {
+        MiniMaxVoiceClient(appContext) { keyVault.loadMiniMaxKey() }
+    }
 
     fun today(): String = LocalDate.now().toString()
 }

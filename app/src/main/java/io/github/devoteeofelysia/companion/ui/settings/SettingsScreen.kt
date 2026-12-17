@@ -99,6 +99,14 @@ fun SettingsScreen(onBack: () -> Unit) {
     val voiceAuxRefsRaw by remember { settings.voiceAuxRefs }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_VOICE_AUX_REFS)
     val voiceAuxRefs = remember(voiceAuxRefsRaw) { SettingsStore.parseAuxRefs(voiceAuxRefsRaw) }
+    val minimaxUrl by remember { settings.minimaxBaseUrl }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_MINIMAX_URL)
+    val minimaxVoiceId by remember { settings.minimaxVoiceId }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_MINIMAX_VOICE_ID)
+    val minimaxModel by remember { settings.minimaxModel }
+        .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_MINIMAX_MODEL)
+    var minimaxKeyInput by remember { mutableStateOf(app.container.keyVault.loadMiniMaxKey().orEmpty()) }
+    var cloningVoice by remember { mutableStateOf(false) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var voiceTest by remember { mutableStateOf<String?>(null) }
     val hasPermission = CompanionNotifier.hasPermission(context)
@@ -191,12 +199,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 if (!value) {
                                     app.container.tts.stop()
                                     app.container.voiceClient.stop()
+                                    app.container.miniMaxVoiceClient.stop()
                                 }
                             },
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         VoiceOptionPill(
                             label = "系统女声",
                             selected = voiceMode == SettingsStore.VOICE_SYSTEM,
@@ -204,11 +213,111 @@ fun SettingsScreen(onBack: () -> Unit) {
                             modifier = Modifier.weight(1f),
                         )
                         VoiceOptionPill(
-                            label = "爱莉（局域网）",
+                            label = "爱莉(本地)",
                             selected = voiceMode == SettingsStore.VOICE_ELYSIA,
                             onClick = { scope.launch { settings.setVoiceMode(SettingsStore.VOICE_ELYSIA) } },
                             modifier = Modifier.weight(1f),
                         )
+                        VoiceOptionPill(
+                            label = "MiniMax云端",
+                            selected = voiceMode == SettingsStore.VOICE_MINIMAX,
+                            onClick = { scope.launch { settings.setVoiceMode(SettingsStore.VOICE_MINIMAX) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (voiceMode == SettingsStore.VOICE_MINIMAX) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "无需连接电脑，填写 MiniMax API Key 后点「一键复刻爱莉 02A 音色」即可随时极速出声（首句约 0.5–1 秒开播，Key 加密存本地）。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = minimaxKeyInput,
+                            onValueChange = {
+                                minimaxKeyInput = it
+                                app.container.keyVault.saveMiniMaxKey(it)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            label = { Text("MiniMax API Key（自动加密保存）") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                        )
+                        OutlinedTextField(
+                            value = minimaxVoiceId,
+                            onValueChange = { scope.launch { settings.setMiniMaxVoiceId(it) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            label = { Text("音色 Voice ID（默认 elysia_02a_voice）") },
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VoiceOptionPill(
+                                label = "speech-02-turbo (极速)",
+                                selected = minimaxModel == SettingsStore.DEFAULT_MINIMAX_MODEL,
+                                onClick = { scope.launch { settings.setMiniMaxModel(SettingsStore.DEFAULT_MINIMAX_MODEL) } },
+                                modifier = Modifier.weight(1f),
+                            )
+                            VoiceOptionPill(
+                                label = "speech-02-hd (高清)",
+                                selected = minimaxModel == SettingsStore.MINIMAX_MODEL_HD,
+                                onClick = { scope.launch { settings.setMiniMaxModel(SettingsStore.MINIMAX_MODEL_HD) } },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ElysiaGradientPillButton(
+                                text = if (cloningVoice) "复刻上传中…" else "一键复刻爱莉 02A 音色 ♪",
+                                onClick = {
+                                    if (cloningVoice) return@ElysiaGradientPillButton
+                                    cloningVoice = true
+                                    voiceTest = "正在上传 02A 纯净参考音并创建专属音色…"
+                                    scope.launch {
+                                        val res = app.container.miniMaxVoiceClient.cloneElysiaVoice(
+                                            baseUrl = minimaxUrl,
+                                            voiceId = minimaxVoiceId,
+                                            model = minimaxModel,
+                                        )
+                                        cloningVoice = false
+                                        voiceTest = res.fold(
+                                            onSuccess = { id -> "复刻成功♪ 音色 ID：$id，点右侧「试听一句」试试吧！" },
+                                            onFailure = { err -> "复刻失败：${err.message ?: err.javaClass.simpleName}" },
+                                        )
+                                    }
+                                },
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
+                            )
+                            TextButton(onClick = {
+                                voiceTest = "正在调用 MiniMax 云端合成…"
+                                app.container.miniMaxVoiceClient.speak(
+                                    text = "嗨，不用连电脑也能随时听见爱莉的声音啦，是不是超级方便呀♪",
+                                    baseUrl = minimaxUrl,
+                                    voiceId = minimaxVoiceId,
+                                    model = minimaxModel,
+                                    onStart = { mainHandler.post { voiceTest = "已接通 MiniMax，正在播放♪" } },
+                                ) { error ->
+                                    mainHandler.post {
+                                        voiceTest = "云端测试失败：${error.message ?: error.javaClass.simpleName}"
+                                    }
+                                }
+                            }) { Text("试听一句") }
+                        }
+                        voiceTest?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     if (voiceMode == SettingsStore.VOICE_ELYSIA) {
                         Spacer(Modifier.height(8.dp))

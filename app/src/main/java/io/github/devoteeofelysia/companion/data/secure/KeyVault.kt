@@ -18,17 +18,40 @@ class KeyVault(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun save(apiKey: String) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(apiKey.toByteArray(Charsets.UTF_8))
-        val payload = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
-            Base64.encodeToString(encrypted, Base64.NO_WRAP)
-        prefs.edit().putString(KEY_CIPHER, payload).apply()
+    fun save(apiKey: String) = saveSecret(KEY_CIPHER, apiKey)
+
+    fun load(): String? = loadSecret(KEY_CIPHER)
+
+    fun clear() {
+        prefs.edit().remove(KEY_CIPHER).apply()
     }
 
-    fun load(): String? {
-        val payload = prefs.getString(KEY_CIPHER, null) ?: return null
+    fun hasKey(): Boolean = !load().isNullOrBlank()
+
+    fun saveMiniMaxKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) {
+            prefs.edit().remove(KEY_MINIMAX_CIPHER).apply()
+        } else {
+            saveSecret(KEY_MINIMAX_CIPHER, trimmed)
+        }
+    }
+
+    fun loadMiniMaxKey(): String? = loadSecret(KEY_MINIMAX_CIPHER)
+
+    fun hasMiniMaxKey(): Boolean = !loadMiniMaxKey().isNullOrBlank()
+
+    private fun saveSecret(prefKey: String, value: String) {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val payload = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        prefs.edit().putString(prefKey, payload).apply()
+    }
+
+    private fun loadSecret(prefKey: String): String? {
+        val payload = prefs.getString(prefKey, null) ?: return null
         return try {
             val parts = payload.split(":")
             if (parts.size != 2) return null
@@ -41,12 +64,6 @@ class KeyVault(context: Context) {
             null
         }
     }
-
-    fun clear() {
-        prefs.edit().remove(KEY_CIPHER).apply()
-    }
-
-    fun hasKey(): Boolean = !load().isNullOrBlank()
 
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -69,6 +86,7 @@ class KeyVault(context: Context) {
     companion object {
         private const val PREFS = "elysia_secure"
         private const val KEY_CIPHER = "api_key_cipher"
+        private const val KEY_MINIMAX_CIPHER = "minimax_key_cipher"
         private const val ALIAS = "elysia_api_key"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }
