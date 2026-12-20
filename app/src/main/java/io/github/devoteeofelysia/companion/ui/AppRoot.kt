@@ -27,14 +27,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.devoteeofelysia.companion.BuildConfig
 import io.github.devoteeofelysia.companion.CompanionApp
-import io.github.devoteeofelysia.companion.ui.campus.DdlScreen
 import io.github.devoteeofelysia.companion.ui.campus.ExpenseLedgerScreen
 import io.github.devoteeofelysia.companion.ui.campus.FlashcardScreen
-import io.github.devoteeofelysia.companion.ui.campus.TimetableScreen
+import io.github.devoteeofelysia.companion.ui.campus.ScheduleHubScreen
 import io.github.devoteeofelysia.companion.ui.chat.ChatScreen
 import io.github.devoteeofelysia.companion.ui.cost.CostScreen
 import io.github.devoteeofelysia.companion.ui.drawer.AppDrawerContent
 import io.github.devoteeofelysia.companion.ui.drawer.Screens
+import io.github.devoteeofelysia.companion.ui.garden.FloralCourtyardScreen
 import io.github.devoteeofelysia.companion.ui.onboarding.OnboardingScreen
 import io.github.devoteeofelysia.companion.ui.settings.ApiKeyScreen
 import io.github.devoteeofelysia.companion.ui.settings.PlaceholderScreen
@@ -91,8 +91,21 @@ fun AppRoot() {
                 )
 
                 onboarded == false -> OnboardingScreen(onDone = { })
-                screen == Screens.DDL -> DdlScreen(onBack = { screen = Screens.CHAT })
-                screen == Screens.TIMETABLE -> TimetableScreen(onBack = { screen = Screens.CHAT })
+                screen == Screens.GARDEN -> FloralCourtyardScreen(
+                    onBack = { screen = Screens.CHAT },
+                    onSendToChat = { prompt ->
+                        chatDraft = prompt
+                        screen = Screens.CHAT
+                    },
+                )
+                screen == Screens.SCHEDULE || screen == Screens.DDL || screen == Screens.REMINDER -> ScheduleHubScreen(
+                    initialTab = 0,
+                    onBack = { screen = Screens.CHAT },
+                )
+                screen == Screens.TIMETABLE -> ScheduleHubScreen(
+                    initialTab = 1,
+                    onBack = { screen = Screens.CHAT },
+                )
                 screen == Screens.FLASHCARD -> FlashcardScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.EXPENSE -> ExpenseLedgerScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.STUDY -> StudyScreen(
@@ -102,7 +115,6 @@ fun AppRoot() {
                         screen = Screens.CHAT
                     },
                 )
-                screen == Screens.REMINDER -> DdlScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.COST -> CostScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.API_KEY -> ApiKeyScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.SETTINGS -> SettingsScreen(onBack = { screen = Screens.CHAT })

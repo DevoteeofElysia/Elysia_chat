@@ -32,6 +32,8 @@ object ExactAlarmScheduler {
     const val KIND_STUDY_WATCHDOG = "study_watchdog"
     const val KIND_EARLY_WAKE = "early_wake"
     const val KIND_NIGHT_GUARD = "night_guard"
+    const val KIND_CAPSULE_UNLOCK = "capsule_unlock"
+    const val KIND_SPECIAL_DAY = "special_day"
 
     fun reqReminder(id: Long): Int = 100_000 + (id % 90_000).toInt()
     fun reqGreeting(type: String): Int = when (type) {
@@ -44,6 +46,8 @@ object ExactAlarmScheduler {
     fun reqDdlDueRing(id: Long): Int = 380_000 + (id % 19_000).toInt()
     fun reqClassPre(id: Long): Int = 400_000 + (id % 40_000).toInt()
     fun reqClassAutoStudy(id: Long): Int = 450_000 + (id % 40_000).toInt()
+    fun reqCapsuleUnlock(id: Long): Int = 600_000 + (id % 40_000).toInt()
+    fun reqSpecialDay(id: Long): Int = 650_000 + (id % 40_000).toInt()
     const val REQ_STUDY_SCHEDULE = 500_001
     const val REQ_EARLY_WAKE = 500_002
     const val REQ_NIGHT_GUARD = 500_003

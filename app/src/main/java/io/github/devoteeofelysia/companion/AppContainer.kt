@@ -14,6 +14,7 @@ import io.github.devoteeofelysia.companion.data.remote.DeepSeekClient
 import io.github.devoteeofelysia.companion.data.repo.ChatRepository
 import io.github.devoteeofelysia.companion.data.secure.KeyVault
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.garden.GardenPrefs
 import io.github.devoteeofelysia.companion.pet.PetStore
 import io.github.devoteeofelysia.companion.study.StudyStore
 import io.github.devoteeofelysia.companion.speech.ElysiaVoiceClient
@@ -34,6 +35,7 @@ class AppContainer(context: Context) {
     val campusPrefs: CampusPrefs by lazy { CampusPrefs(appContext) }
     val alertPolicy: AlertPolicyStore by lazy { AlertPolicyStore(appContext) }
     val lifeGuardPrefs: LifeGuardPrefs by lazy { LifeGuardPrefs(appContext) }
+    val gardenPrefs: GardenPrefs by lazy { GardenPrefs(appContext) }
     val keyVault: KeyVault by lazy { KeyVault(appContext) }
     val client: DeepSeekClient by lazy { DeepSeekClient { keyVault.load() } }
     val windowManager: WindowManager by lazy { WindowManager(db.summaryWindowDao()) }
@@ -41,7 +43,16 @@ class AppContainer(context: Context) {
         ChatRepository(db.sessionDao(), db.chatDao(), db.usageDao(), db.factDao(), windowManager)
     }
     val memoryInjector: MemoryInjector by lazy {
-        MemoryInjector(db.factDao(), db.summaryDao(), db.ddlDao(), db.expenseDao(), lifeGuardPrefs)
+        MemoryInjector(
+            factDao = db.factDao(),
+            summaryDao = db.summaryDao(),
+            ddlDao = db.ddlDao(),
+            expenseDao = db.expenseDao(),
+            lifeGuardPrefs = lifeGuardPrefs,
+            specialDayDao = db.specialDayDao(),
+            letterDao = db.letterDao(),
+            gardenPrefs = gardenPrefs,
+        )
     }
     val memoryEngine: MemoryEngine by lazy {
         MemoryEngine(

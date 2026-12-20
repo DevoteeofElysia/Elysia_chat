@@ -2,16 +2,21 @@ package io.github.devoteeofelysia.companion.data.memory
 
 import io.github.devoteeofelysia.companion.campus.LifeGuardPrefs
 import io.github.devoteeofelysia.companion.data.db.DdlDao
+import io.github.devoteeofelysia.companion.data.db.ElysiaLetterDao
 import io.github.devoteeofelysia.companion.data.db.ExpenseDao
 import io.github.devoteeofelysia.companion.data.db.FactDao
+import io.github.devoteeofelysia.companion.data.db.SpecialDayDao
 import io.github.devoteeofelysia.companion.data.db.SummaryDao
+import io.github.devoteeofelysia.companion.garden.GardenLogic
+import io.github.devoteeofelysia.companion.garden.GardenPrefs
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Date
 import java.util.Locale
 
 /**
- * 把记忆、近期未完成流光日程与本月生活费余粮拼成注入块。默认预算 1200 字符。
+ * 把记忆、重要约定纪念日、近期未完成流光日程与本月生活费余粮拼成静默背景参考。默认预算 1200 字符。
  */
 class MemoryInjector(
     private val factDao: FactDao,
@@ -19,11 +24,15 @@ class MemoryInjector(
     private val ddlDao: DdlDao? = null,
     private val expenseDao: ExpenseDao? = null,
     private val lifeGuardPrefs: LifeGuardPrefs? = null,
+    private val specialDayDao: SpecialDayDao? = null,
+    private val letterDao: ElysiaLetterDao? = null,
+    private val gardenPrefs: GardenPrefs? = null,
 ) {
     private val dayFormat = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
 
     suspend fun build(query: String, maxChars: Int = 1200): String {
         val now = System.currentTimeMillis()
+        val today = LocalDate.now()
         val upcomingDdls = runCatching {
             ddlDao?.upcoming(now + 7L * 86_400_000L, 6).orEmpty()
         }.getOrDefault(emptyList())
@@ -31,6 +40,15 @@ class MemoryInjector(
             expenseDao?.monthTotal(YearMonth.now().toString()) ?: 0.0
         }.getOrDefault(0.0)
         val lifeCfg = lifeGuardPrefs?.config?.value
+        val nearSpecialDays = runCatching {
+            val all = specialDayDao?.listAll().orEmpty()
+            GardenLogic.sortSpecialDays(all, today).filter { !it.isPastOnce && it.daysUntil <= 7L }.take(3)
+        }.getOrDefault(emptyList())
+        val unlockedLetters = runCatching {
+            letterDao?.listUnlockedUnread(now).orEmpty().take(2)
+        }.getOrDefault(emptyList())
+        val metDays = gardenPrefs?.state?.value?.let { GardenLogic.daysSinceMet(it.firstMetDate(), today) }
+
         val facts = factDao.active(now, 20)
         val recent = summaryDao.recent(3)
         val hitFacts = if (query.isNotBlank()) factDao.search(query, now, 5) else emptyList()
@@ -43,6 +61,19 @@ class MemoryInjector(
         val extraSummaries = hitSummaries.filter { it.id !in injectedSummaryIds }
 
         val sb = StringBuilder()
+        if (nearSpecialDays.isNotEmpty() || unlockedLetters.isNotEmpty() || (metDays != null && metDays in setOf(7L, 30L, 50L, 100L, 200L, 365L))) {
+            sb.appendLine("【珍贵约定与庭院近况（自然记在心上，不要像系统播报）】")
+            if (metDays != null && metDays in setOf(7L, 30L, 50L, 100L, 200L, 365L)) {
+                sb.appendLine("- 今天是与你相遇的第 $metDays 天纪念日")
+            }
+            nearSpecialDays.forEach { st ->
+                val whenStr = if (st.isToday) "就是今天！" else "还有 ${st.daysUntil} 天"
+                sb.appendLine("- ${st.entity.title}（$whenStr）")
+            }
+            unlockedLetters.forEach { lt ->
+                sb.appendLine("- 飞花信箱里有一封《${lt.title}》已经到约定解封日，等待对方去拆封")
+            }
+        }
         if (upcomingDdls.isNotEmpty()) {
             sb.appendLine("【未来 7 天流光日程】")
             upcomingDdls.forEach { d ->

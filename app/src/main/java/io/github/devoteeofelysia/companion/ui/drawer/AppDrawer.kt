@@ -36,6 +36,8 @@ import io.github.devoteeofelysia.companion.ui.theme.LocalElysiaPalette
 
 object Screens {
     const val CHAT = "chat"
+    const val GARDEN = "garden"
+    const val SCHEDULE = "schedule"
     const val DDL = "ddl"
     const val TIMETABLE = "timetable"
     const val FLASHCARD = "flashcard"
@@ -113,14 +115,18 @@ fun AppDrawerContent(
                 DrawerEntry("聊天", current == Screens.CHAT, { onSelect(Screens.CHAT) }) { tint ->
                     ElysiaIcons.Chat(tint)
                 }
+                DrawerEntry("飞花庭院", current == Screens.GARDEN, { onSelect(Screens.GARDEN) }) { tint ->
+                    ElysiaIcons.Sparkle(tint)
+                }
                 DrawerEntry("乐土自习室", current == Screens.STUDY, { onSelect(Screens.STUDY) }) { tint ->
                     ElysiaIcons.Crystal(tint)
                 }
-                DrawerEntry("流光日程", current == Screens.DDL, { onSelect(Screens.DDL) }) { tint ->
+                DrawerEntry(
+                    "流光日程",
+                    current == Screens.SCHEDULE || current == Screens.DDL || current == Screens.TIMETABLE,
+                    { onSelect(Screens.SCHEDULE) },
+                ) { tint ->
                     ElysiaIcons.Bell(tint)
-                }
-                DrawerEntry("时光课表", current == Screens.TIMETABLE, { onSelect(Screens.TIMETABLE) }) { tint ->
-                    ElysiaIcons.Diary(tint)
                 }
                 DrawerEntry("爱莉抽背", current == Screens.FLASHCARD, { onSelect(Screens.FLASHCARD) }) { tint ->
                     ElysiaIcons.Crystal(tint)

@@ -47,6 +47,13 @@ class CompanionApp : Application() {
                 )
             }
             runCatching { StudyMonitorService.scheduleNextAlarm(this@CompanionApp, container.studyStore.config.value) }
+            runCatching {
+                io.github.devoteeofelysia.companion.garden.GardenAlarmScheduler.rescheduleAll(
+                    this@CompanionApp,
+                    container.db.letterDao(),
+                    container.db.specialDayDao(),
+                )
+            }
         }
     }
 }

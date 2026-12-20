@@ -59,6 +59,8 @@ class ExactAlarmReceiver : BroadcastReceiver() {
                     ExactAlarmScheduler.KIND_STUDY_WATCHDOG -> handleStudyWatchdog(context, app)
                     ExactAlarmScheduler.KIND_EARLY_WAKE -> handleEarlyWake(context, app)
                     ExactAlarmScheduler.KIND_NIGHT_GUARD -> handleNightGuard(context, app)
+                    ExactAlarmScheduler.KIND_CAPSULE_UNLOCK -> handleCapsuleUnlock(context, app, id)
+                    ExactAlarmScheduler.KIND_SPECIAL_DAY -> handleSpecialDay(context, app, id)
                 }
             } finally {
                 runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
@@ -354,5 +356,41 @@ class ExactAlarmReceiver : BroadcastReceiver() {
             }
         }
         LifeGuardPrefs.scheduleAlarms(context, lifeCfg)
+    }
+
+    private suspend fun handleCapsuleUnlock(context: Context, app: CompanionApp, id: Long) {
+        if (id <= 0L) return
+        val letter = app.container.db.letterDao().byId(id) ?: return
+        if (letter.opened) return
+        val policy = app.container.alertPolicy.policy.value
+        val mode = policy.effectiveMode(AlertMode.VIBRATE)
+        if (mode != AlertMode.OFF) {
+            CompanionNotifier.showCampusBanner(
+                context = context,
+                notificationId = 60_000 + (id % 4_000).toInt(),
+                title = "✿ 飞花信箱 · 时光信可以拆封啦 ♪",
+                body = "你托我用粉晶火漆保管的《${letter.title}》到约定日期了哦，快回来拆封看看吧，爱莉还为你写了跨越时间的回信呢♪",
+                alertMode = mode,
+            )
+        }
+    }
+
+    private suspend fun handleSpecialDay(context: Context, app: CompanionApp, id: Long) {
+        if (id <= 0L) return
+        val day = app.container.db.specialDayDao().byId(id) ?: return
+        if (!day.remindEnabled) return
+        val policy = app.container.alertPolicy.policy.value
+        val mode = policy.effectiveMode(AlertMode.VIBRATE)
+        if (mode != AlertMode.OFF) {
+            val extra = if (day.note.isNotBlank()) "「${day.note}」" else ""
+            CompanionNotifier.showCampusBanner(
+                context = context,
+                notificationId = 65_000 + (id % 4_000).toInt(),
+                title = "✿ 重要约定就是今天 · ${day.title}",
+                body = "今天是记在心上的「${day.title}」哦♪ ${extra}愿这一天闪耀又温柔，爱莉一直陪着你呢。",
+                alertMode = mode,
+            )
+        }
+        io.github.devoteeofelysia.companion.garden.GardenAlarmScheduler.scheduleSpecialDay(context, day)
     }
 }

@@ -59,6 +59,13 @@ class PetBootReceiver : BroadcastReceiver() {
                         app.container.campusPrefs,
                     )
                 }
+                runCatching {
+                    io.github.devoteeofelysia.companion.garden.GardenAlarmScheduler.rescheduleAll(
+                        context,
+                        app.container.db.letterDao(),
+                        app.container.db.specialDayDao(),
+                    )
+                }
             } finally {
                 pending.finish()
             }

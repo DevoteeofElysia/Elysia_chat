@@ -24,8 +24,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FlashcardEntity::class,
         ExpenseEntity::class,
         CourseGradeEntity::class,
+        ElysiaLetterEntity::class,
+        SpecialDayEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class ElysiaDatabase : RoomDatabase() {
@@ -44,6 +46,8 @@ abstract class ElysiaDatabase : RoomDatabase() {
     abstract fun flashcardDao(): FlashcardDao
     abstract fun expenseDao(): ExpenseDao
     abstract fun courseGradeDao(): CourseGradeDao
+    abstract fun letterDao(): ElysiaLetterDao
+    abstract fun specialDayDao(): SpecialDayDao
 
     companion object {
         private const val NAME = "elysia.db"
@@ -187,6 +191,40 @@ abstract class ElysiaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `elysia_letter` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`kind` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`user_content` TEXT NOT NULL, " +
+                        "`elysia_reply` TEXT NOT NULL, " +
+                        "`mood_tag` TEXT NOT NULL, " +
+                        "`unlock_at` INTEGER NOT NULL, " +
+                        "`opened` INTEGER NOT NULL, " +
+                        "`opened_at` INTEGER, " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_elysia_letter_unlock_at` ON `elysia_letter` (`unlock_at`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_elysia_letter_created_at` ON `elysia_letter` (`created_at`)")
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `special_day` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`date_iso` TEXT NOT NULL, " +
+                        "`repeat_yearly` INTEGER NOT NULL, " +
+                        "`icon_tag` TEXT NOT NULL, " +
+                        "`note` TEXT NOT NULL, " +
+                        "`remind_enabled` INTEGER NOT NULL, " +
+                        "`is_builtin` INTEGER NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_special_day_date_iso` ON `special_day` (`date_iso`)")
+            }
+        }
+
         fun build(context: Context): ElysiaDatabase =
             Room.databaseBuilder(context, ElysiaDatabase::class.java, NAME)
                 .addMigrations(
@@ -197,6 +235,7 @@ abstract class ElysiaDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .build()
     }

@@ -233,6 +233,7 @@ private fun moduleLabel(module: String): String = when (module) {
     "summary" -> "窗口摘要"
     "diary" -> "情绪日记"
     "notify" -> "通知文案"
+    "letter" -> "飞花信箱"
     else -> module
 }
 

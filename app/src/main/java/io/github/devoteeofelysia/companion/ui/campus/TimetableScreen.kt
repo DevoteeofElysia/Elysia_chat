@@ -123,8 +123,14 @@ private val COURSE_PALETTES = listOf(
  * - 支持一键从手机自带系统日历（如 vivo「大学课程」）搬运本周课表并自动匹配作息时间。
  */
 @Composable
-fun TimetableScreen(onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+fun TimetableScreen(
+    onBack: () -> Unit,
+    embedded: Boolean = false,
+    subTabBar: (@Composable () -> Unit)? = null,
+) {
+    if (!embedded) {
+        BackHandler(onBack = onBack)
+    }
 
     val context = LocalContext.current
     val app = context.applicationContext as CompanionApp
@@ -271,21 +277,24 @@ fun TimetableScreen(onBack: () -> Unit) {
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                TimetableTopBar(
-                    weekNumber = currentWeek,
-                    isOdd = isOddWeek,
-                    viewMode = viewMode,
-                    isDark = isDark,
-                    onBack = onBack,
-                    onWeekClick = { showWeekPicker = true },
-                    onModeChange = { viewMode = it },
-                    onAddClick = {
-                        editingCourse = null
-                        prefillDay = todayDow
-                        prefillStartPeriod = 1
-                        showEditor = true
-                    },
-                )
+                Column {
+                    TimetableTopBar(
+                        weekNumber = currentWeek,
+                        isOdd = isOddWeek,
+                        viewMode = viewMode,
+                        isDark = isDark,
+                        onBack = onBack,
+                        onWeekClick = { showWeekPicker = true },
+                        onModeChange = { viewMode = it },
+                        onAddClick = {
+                            editingCourse = null
+                            prefillDay = todayDow
+                            prefillStartPeriod = 1
+                            showEditor = true
+                        },
+                    )
+                    subTabBar?.invoke()
+                }
             },
             bottomBar = {
                 TimetableBottomDock(

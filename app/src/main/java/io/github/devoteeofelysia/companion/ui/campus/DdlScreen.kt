@@ -92,8 +92,14 @@ import kotlinx.coroutines.withContext
  * - 手机自带系统日历双向自动协同 + 一键导入 + 后台精准保活自检
  */
 @Composable
-fun DdlScreen(onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+fun DdlScreen(
+    onBack: () -> Unit,
+    embedded: Boolean = false,
+    subTabBar: (@Composable () -> Unit)? = null,
+) {
+    if (!embedded) {
+        BackHandler(onBack = onBack)
+    }
 
     val context = LocalContext.current
     val app = context.applicationContext as CompanionApp
@@ -221,24 +227,27 @@ fun DdlScreen(onBack: () -> Unit) {
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                DdlTopBar(
-                    pendingCount = pendingList.size,
-                    calendarSynced = hasCalPerm && campusCfg.autoSyncCalendar,
-                    onBack = onBack,
-                    onSyncChipClick = {
-                        if (!hasCalPerm) {
-                            calPermLauncher.launch(
-                                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-                            )
-                        } else {
-                            campusPrefs.update { it.copy(autoSyncCalendar = !it.autoSyncCalendar) }
-                        }
-                    },
-                    onAddClick = {
-                        editingDdl = null
-                        showEditor = true
-                    },
-                )
+                Column {
+                    DdlTopBar(
+                        pendingCount = pendingList.size,
+                        calendarSynced = hasCalPerm && campusCfg.autoSyncCalendar,
+                        onBack = onBack,
+                        onSyncChipClick = {
+                            if (!hasCalPerm) {
+                                calPermLauncher.launch(
+                                    arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                )
+                            } else {
+                                campusPrefs.update { it.copy(autoSyncCalendar = !it.autoSyncCalendar) }
+                            }
+                        },
+                        onAddClick = {
+                            editingDdl = null
+                            showEditor = true
+                        },
+                    )
+                    subTabBar?.invoke()
+                }
             },
             bottomBar = {
                 DdlBottomDock(
@@ -493,7 +502,12 @@ private fun DdlTopBar(
                         text = if (calendarSynced) "系统日历已同步" else "开启日历同步",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (calendarSynced) Color(0xFF1A6D53) else Color(0xFFA8346D),
+                        color = when {
+                            calendarSynced && palette.isDark -> Color(0xFF7BE8C4)
+                            calendarSynced -> Color(0xFF1A6D53)
+                            palette.isDark -> Color(0xFFFFB2D8)
+                            else -> Color(0xFFA8346D)
+                        },
                     )
                 }
             }
