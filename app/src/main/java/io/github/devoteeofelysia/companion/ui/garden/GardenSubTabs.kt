@@ -354,7 +354,7 @@ private fun SpecialDayCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = status.entity.title,
+                        text = "${status.entity.iconTag} ${status.entity.title}",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -399,6 +399,7 @@ private fun SpecialDayEditorDialog(
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var dateIso by remember { mutableStateOf(initial?.dateIso ?: today.plusDays(30).toString()) }
     var repeatYearly by remember { mutableStateOf(initial?.repeatYearly ?: false) }
+    var iconTag by remember { mutableStateOf(initial?.iconTag ?: "✿") }
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var err by remember { mutableStateOf<String?>(null) }
     val palette = LocalElysiaPalette.current
@@ -413,24 +414,52 @@ private fun SpecialDayEditorDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        listOf("我的生日" to true, "期末考试" to false, "四六级考试" to false, "放假回家" to false).forEach { (preset, yearly) ->
+                        listOf(
+                            Triple("我的生日", true, "🎂"),
+                            Triple("期末考试", false, "🎓"),
+                            Triple("四六级考试", false, "✦"),
+                            Triple("放假回家", false, "🏠"),
+                        ).forEach { (preset, yearly, icon) ->
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable {
                                         title = preset
                                         repeatYearly = yearly
+                                        iconTag = icon
                                     },
                                 shape = RoundedCornerShape(999.dp),
                                 color = palette.pillPurpleBg,
                             ) {
                                 Text(
-                                    text = preset,
+                                    text = "$icon $preset",
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.pillPurpleFg,
                                 )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("徽章", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf("✿", "🎂", "✦", "🎓", "🏠", "♫").forEach { ic ->
+                        val active = iconTag == ic
+                        Surface(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .clickable { iconTag = ic },
+                            shape = CircleShape,
+                            color = if (active) PinkPrimary else palette.capsuleBg,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(ic, fontSize = 14.sp, color = if (active) Color.White else MaterialTheme.colorScheme.onSurface)
                             }
                         }
                     }
@@ -479,6 +508,7 @@ private fun SpecialDayEditorDialog(
                             title = t,
                             dateIso = d.toString(),
                             repeatYearly = repeatYearly,
+                            iconTag = iconTag,
                             note = note.trim(),
                         )
                     )
@@ -776,6 +806,10 @@ private fun BreezeBreathingCard(
     LaunchedEffect(running) {
         if (!running) {
             ringScale.snapTo(0.45f)
+            if (cycleIdx in 1..3 && !phaseLabel.startsWith("已完成")) {
+                phaseLabel = "已暂停 · 随时可以继续"
+                whisper = "不用勉强跟着节奏走，想继续的时候再点一下就好，我一直都在这里。"
+            }
             return@LaunchedEffect
         }
         val whispers = listOf(

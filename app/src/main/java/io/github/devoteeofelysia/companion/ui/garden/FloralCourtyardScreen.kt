@@ -4,10 +4,15 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -147,13 +152,19 @@ fun FloralCourtyardScreen(
     val minimaxModel by remember { app.container.settings.minimaxModel }
         .collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_MINIMAX_MODEL)
 
+    val localVoiceBusy by app.container.voiceClient.isBusy.collectAsStateWithLifecycle()
+    val cloudVoiceBusy by app.container.miniMaxVoiceClient.isBusy.collectAsStateWithLifecycle()
+    val isVoicePlaying = localVoiceBusy || cloudVoiceBusy
+
+    val stopVoice: () -> Unit = {
+        app.container.tts.stop()
+        app.container.voiceClient.stop()
+        app.container.miniMaxVoiceClient.stop()
+    }
+
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     DisposableEffect(Unit) {
-        onDispose {
-            app.container.tts.stop()
-            app.container.voiceClient.stop()
-            app.container.miniMaxVoiceClient.stop()
-        }
+        onDispose { stopVoice() }
     }
 
     val speakText: (String) -> Unit = { raw ->
@@ -332,6 +343,7 @@ fun FloralCourtyardScreen(
                                         db.specialDayDao().byId(id) ?: entity.copy(id = id)
                                     }
                                     GardenAlarmScheduler.scheduleSpecialDay(context, saved)
+                                    io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
                                     snackbar.showSnackbar("爱莉已经把「${saved.title}」牢牢记在心上啦♪")
                                 }
                             },
@@ -341,6 +353,7 @@ fun FloralCourtyardScreen(
                                         GardenAlarmScheduler.cancelSpecialDay(context, entity.id)
                                         db.specialDayDao().deleteById(entity.id)
                                     }
+                                    io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
                                     snackbar.showSnackbar("已移除「${entity.title}」")
                                 }
                             },
@@ -433,9 +446,22 @@ fun FloralCourtyardScreen(
     readingLetter?.let { letter ->
         LetterStationeryDialog(
             letter = letter,
-            onDismiss = { readingLetter = null },
-            onSpeak = { speakText(letter.elysiaReply.ifBlank { letter.userContent }) },
+            isPlaying = isVoicePlaying,
+            onDismiss = {
+                stopVoice()
+                readingLetter = null
+            },
+            onSpeakOrStop = {
+                if (isVoicePlaying) stopVoice()
+                else speakText(letter.elysiaReply.ifBlank { letter.userContent })
+            },
+            onReplyInChat = {
+                stopVoice()
+                readingLetter = null
+                onSendToChat("爱莉，我刚刚读完你在飞花信箱里的那封《${letter.title}》，好想再和你多说几句呀♪")
+            },
             onDelete = {
+                stopVoice()
                 val id = letter.id
                 readingLetter = null
                 scope.launch {
@@ -803,10 +829,23 @@ private fun EnvelopeCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 左侧粉晶火漆印章
+                // 左侧粉晶火漆印章（待拆封时轻盈呼吸脉动）
+                val sealPulse = if (isReadyToBreakSeal) {
+                    val inf = rememberInfiniteTransition(label = "seal_pulse")
+                    inf.animateFloat(
+                        initialValue = 0.94f,
+                        targetValue = 1.07f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(950),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "seal_scale",
+                    ).value
+                } else 1f
                 Box(
                     modifier = Modifier
                         .size(46.dp)
+                        .scale(sealPulse)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
@@ -922,7 +961,7 @@ private fun SealTimeCapsuleDialog(
                 )
                 Text("快捷选择解封日期", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(7L to "7天后", 30L to "1个月", 90L to "3个月", 180L to "半年后").forEach { (days, lb) ->
+                    listOf(1L to "明天", 7L to "7天后", 30L to "1个月", 180L to "半年后").forEach { (days, lb) ->
                         val target = today.plusDays(days).toString()
                         val sel = unlockIso == target
                         Surface(
@@ -1040,8 +1079,10 @@ private fun RequestElysiaLetterDialog(
 @Composable
 private fun LetterStationeryDialog(
     letter: ElysiaLetterEntity,
+    isPlaying: Boolean,
     onDismiss: () -> Unit,
-    onSpeak: () -> Unit,
+    onSpeakOrStop: () -> Unit,
+    onReplyInChat: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val palette = LocalElysiaPalette.current
@@ -1113,22 +1154,44 @@ private fun LetterStationeryDialog(
                         )
                     }
                 }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onSpeak),
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.pillPinkBg,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "🔊 请爱莉把这封信念给你听 ♪",
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        textAlign = TextAlign.Center,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.pillPinkFg,
-                    )
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onSpeakOrStop),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.pillPinkBg,
+                    ) {
+                        Text(
+                            text = if (isPlaying) "⏹ 停止朗读" else "🔊 听爱莉念 ♪",
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            textAlign = TextAlign.Center,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.pillPinkFg,
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onReplyInChat),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.pillPurpleBg,
+                    ) {
+                        Text(
+                            text = "💬 回信聊聊 →",
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            textAlign = TextAlign.Center,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.pillPurpleFg,
+                        )
+                    }
                 }
             }
         },

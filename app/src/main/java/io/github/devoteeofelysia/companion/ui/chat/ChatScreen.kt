@@ -79,6 +79,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.devoteeofelysia.companion.CompanionApp
@@ -113,6 +114,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatScreen(
     onOpenDrawer: () -> Unit = {},
+    onOpenGarden: () -> Unit = {},
     listState: LazyListState,
     initialDraft: String? = null,
     onDraftConsumed: () -> Unit = {},
@@ -189,6 +191,12 @@ fun ChatScreen(
     }
     val pendingGreeting by remember { app.container.settings.pendingGreeting }
         .collectAsStateWithLifecycle(initialValue = null)
+    val allLetters by remember(app.container.db) { app.container.db.letterDao().observeAll() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val readyCapsule = remember(allLetters) {
+        val now = System.currentTimeMillis()
+        allLetters.firstOrNull { !it.opened && it.unlockAt <= now }
+    }
     var showKeyDialog by remember { mutableStateOf(false) }
     var selectCopyText by remember { mutableStateOf<String?>(null) }
     var showSessionMenu by remember { mutableStateOf(false) }
@@ -451,6 +459,36 @@ fun ChatScreen(
             ) {
                 state.error?.let { message ->
                     ErrorBanner(message = message, onDismiss = viewModel::dismissError)
+                }
+                readyCapsule?.let { capsule ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onOpenGarden),
+                        color = if (palette.isDark) Color(0xFF331D46) else Color(0xFFFFF3F9),
+                        border = BorderStroke(1.dp, PinkPrimary.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("✿", fontSize = 15.sp, color = PinkPrimary)
+                            Text(
+                                text = "飞花信箱里的《${capsule.title}》到约定日啦，点这里去拆粉晶火漆♪",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text("拆封 →", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = PinkPrimary)
+                        }
+                    }
                 }
                 pendingGreeting?.let { greeting ->
                     Surface(

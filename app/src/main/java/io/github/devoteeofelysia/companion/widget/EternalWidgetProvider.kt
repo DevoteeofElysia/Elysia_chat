@@ -39,15 +39,6 @@ class EternalWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        private val DAILY_QUOTES = listOf(
-            "清晨的风很轻柔呢，今天也要闪闪发光地度过哦♪",
-            "午后的阳光正好呢，接下来的课程也一起加油吧♪",
-            "认真对待每一件小事的人，本身就像花朵一样耀眼呀♪",
-            "累了就抬头看看窗外的云，爱莉一直在这里陪着你呢♪",
-            "把今天好好走完，明天的星光也会温柔地迎接你的♪",
-            "每一次小小的坚持，都会在不知不觉间开出漂亮的花哦♪",
-        )
-
         fun refreshAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, EternalWidgetProvider::class.java))
@@ -122,8 +113,17 @@ class EternalWidgetProvider : AppWidgetProvider() {
                 "与手机日历保持同步"
             }
 
-            val quoteIdx = (today.dayOfYear + nowTime.hour / 6) % DAILY_QUOTES.size
-            val quote = DAILY_QUOTES[quoteIdx]
+            val todaySpecial = runCatching {
+                val all = app.container.db.specialDayDao().listAll()
+                io.github.devoteeofelysia.companion.garden.GardenLogic
+                    .sortSpecialDays(all, today)
+                    .firstOrNull { it.isToday }
+            }.getOrNull()
+            val quote = if (todaySpecial != null) {
+                "✿ 今天是「${todaySpecial.entity.title}」♪ 愿这一天闪耀又温柔。"
+            } else {
+                io.github.devoteeofelysia.companion.garden.GardenLogic.petalForDate(today).elysiaWhisper
+            }
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

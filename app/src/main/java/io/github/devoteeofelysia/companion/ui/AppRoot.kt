@@ -128,6 +128,7 @@ fun AppRoot() {
 
                 else -> ChatScreen(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenGarden = { screen = Screens.GARDEN },
                     listState = chatListState,
                     initialDraft = chatDraft,
                     onDraftConsumed = { chatDraft = null },
