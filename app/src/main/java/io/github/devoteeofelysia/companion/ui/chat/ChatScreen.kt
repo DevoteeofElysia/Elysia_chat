@@ -1292,7 +1292,7 @@ private fun ElysiaSessionManagerDialog(
                 ElysiaMenuActionRow(
                     title = "轻拂当前聊天记录",
                     subtitle = if (hasMessages) {
-                        "清空当前窗口气泡，但保留「记忆花笺」里的珍贵印象"
+                        "清空当前窗口的对话气泡，但关于你的点滴爱莉依然会悄悄记住"
                     } else {
                         "这一页已经是干干净净的空白啦♪"
                     },
@@ -1504,7 +1504,7 @@ private fun ElysiaClearChatDialog(
                     border = BorderStroke(1.dp, palette.cardBorder),
                 ) {
                     Text(
-                        text = "清空后，当前窗口里的对话气泡会像花瓣一样飘散、无法找回哦。\n\n不过别担心——爱莉记在「记忆花笺」里的心事日记和长期印象都会好好留着哒♪ 如果只是想换个新话题，也可以选「开启新篇章」哦。",
+                        text = "清空后，当前窗口里的对话气泡会像花瓣一样飘散、无法找回哦。\n\n不过别担心——关于你的那些珍贵点滴，爱莉依然会悄悄记在心里哒♪ 如果只是想换个新话题，也可以选「开启新篇章」哦。",
                         modifier = Modifier.padding(14.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,

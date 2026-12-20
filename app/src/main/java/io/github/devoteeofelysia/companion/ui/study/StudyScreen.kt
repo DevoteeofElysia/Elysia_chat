@@ -450,7 +450,7 @@ fun StudyScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = "• 完成一轮专注自动奖励桌宠好感度（25分 +10♥ / 45分+ +25♥）、心情拉满并吹喇叭庆祝；\n" +
-                                "• 每日专注成果自动同步进「记忆花笺」，聊天时爱莉会主动夸你哦♪",
+                                "• 每日专注成果爱莉都会悄悄记在心里，聊天时会主动夸你哦♪",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -622,8 +622,8 @@ fun StudyScreen(
                             onCheckedChange = { v -> store.updateConfig { it.copy(gentleLockEnabled = v) } },
                         )
                         StudyToggleRow(
-                            title = "联动桌宠静默监督 & 同步记忆花笺",
-                            subtitle = "专注时安静陪伴，完成吹喇叭奖好感并记录成果",
+                            title = "联动桌宠静默监督 & 悄悄记住专注成果",
+                            subtitle = "专注时安静陪伴，完成吹喇叭奖好感并记在心里",
                             checked = config.linkPetAndMemory,
                             onCheckedChange = { v -> store.updateConfig { it.copy(linkPetAndMemory = v) } },
                         )

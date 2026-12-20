@@ -18,6 +18,10 @@ class ElysiaLoreRetrieverTest {
         assertTrue(joined.contains("千劫"))
         assertTrue(joined.contains("帕朵菲莉丝"))
         assertTrue(joined.contains("雷电芽衣"))
+        // 验证官方原声台词
+        assertTrue(joined.contains("不论何时何地，爱莉希雅都会回应你的期待"))
+        assertTrue(joined.contains("我是律者，也是人类，但……更是一位如飞花般绚丽的少女呀♪"))
+        assertTrue(joined.contains("谢谢你见证我们的故事，接下来，就是你的故事了……"))
     }
 
     @Test

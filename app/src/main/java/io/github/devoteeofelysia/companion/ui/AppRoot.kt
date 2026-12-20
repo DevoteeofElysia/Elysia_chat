@@ -30,15 +30,12 @@ import io.github.devoteeofelysia.companion.CompanionApp
 import io.github.devoteeofelysia.companion.ui.campus.DdlScreen
 import io.github.devoteeofelysia.companion.ui.campus.ExpenseLedgerScreen
 import io.github.devoteeofelysia.companion.ui.campus.FlashcardScreen
-import io.github.devoteeofelysia.companion.ui.campus.GpaReportScreen
 import io.github.devoteeofelysia.companion.ui.campus.TimetableScreen
 import io.github.devoteeofelysia.companion.ui.chat.ChatScreen
 import io.github.devoteeofelysia.companion.ui.cost.CostScreen
 import io.github.devoteeofelysia.companion.ui.drawer.AppDrawerContent
 import io.github.devoteeofelysia.companion.ui.drawer.Screens
-import io.github.devoteeofelysia.companion.ui.memory.MemoryDiaryScreen
 import io.github.devoteeofelysia.companion.ui.onboarding.OnboardingScreen
-import io.github.devoteeofelysia.companion.ui.persona.LoreBookScreen
 import io.github.devoteeofelysia.companion.ui.settings.ApiKeyScreen
 import io.github.devoteeofelysia.companion.ui.settings.PlaceholderScreen
 import io.github.devoteeofelysia.companion.ui.settings.SettingsScreen
@@ -94,15 +91,10 @@ fun AppRoot() {
                 )
 
                 onboarded == false -> OnboardingScreen(onDone = { })
-                screen == Screens.MEMORY || screen == Screens.DIARY -> MemoryDiaryScreen(
-                    onBack = { screen = Screens.CHAT },
-                )
                 screen == Screens.DDL -> DdlScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.TIMETABLE -> TimetableScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.FLASHCARD -> FlashcardScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.EXPENSE -> ExpenseLedgerScreen(onBack = { screen = Screens.CHAT })
-                screen == Screens.GPA_REPORT -> GpaReportScreen(onBack = { screen = Screens.CHAT })
-                screen == Screens.LORE_BOOK -> LoreBookScreen(onBack = { screen = Screens.CHAT })
                 screen == Screens.STUDY -> StudyScreen(
                     onBack = { screen = Screens.CHAT },
                     onFeynmanReview = { prompt ->

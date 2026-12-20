@@ -36,14 +36,10 @@ import io.github.devoteeofelysia.companion.ui.theme.LocalElysiaPalette
 
 object Screens {
     const val CHAT = "chat"
-    const val MEMORY = "memory"
-    const val DIARY = "diary"
     const val DDL = "ddl"
     const val TIMETABLE = "timetable"
     const val FLASHCARD = "flashcard"
     const val EXPENSE = "expense"
-    const val GPA_REPORT = "gpa_report"
-    const val LORE_BOOK = "lore_book"
     const val STUDY = "study"
     const val REMINDER = "reminder"
     const val COST = "cost"
@@ -117,13 +113,6 @@ fun AppDrawerContent(
                 DrawerEntry("聊天", current == Screens.CHAT, { onSelect(Screens.CHAT) }) { tint ->
                     ElysiaIcons.Chat(tint)
                 }
-                DrawerEntry(
-                    "记忆花笺",
-                    current == Screens.MEMORY || current == Screens.DIARY,
-                    { onSelect(Screens.MEMORY) },
-                ) { tint ->
-                    ElysiaIcons.Diary(tint)
-                }
                 DrawerEntry("乐土自习室", current == Screens.STUDY, { onSelect(Screens.STUDY) }) { tint ->
                     ElysiaIcons.Crystal(tint)
                 }
@@ -138,12 +127,6 @@ fun AppDrawerContent(
                 }
                 DrawerEntry("流光账本", current == Screens.EXPENSE, { onSelect(Screens.EXPENSE) }) { tint ->
                     ElysiaIcons.Coin(tint)
-                }
-                DrawerEntry("学业成长", current == Screens.GPA_REPORT, { onSelect(Screens.GPA_REPORT) }) { tint ->
-                    ElysiaIcons.Sparkle(tint)
-                }
-                DrawerEntry("乐土典藏", current == Screens.LORE_BOOK, { onSelect(Screens.LORE_BOOK) }) { tint ->
-                    ElysiaIcons.Crystal(tint)
                 }
                 DrawerEntry("灵感开销", current == Screens.COST, { onSelect(Screens.COST) }) { tint ->
                     ElysiaIcons.Coin(tint)
