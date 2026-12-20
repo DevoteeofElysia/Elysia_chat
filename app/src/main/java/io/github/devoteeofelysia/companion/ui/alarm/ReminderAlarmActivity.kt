@@ -58,6 +58,10 @@ import java.time.format.DateTimeFormatter
  */
 class ReminderAlarmActivity : ComponentActivity() {
 
+    private val titleState = androidx.compose.runtime.mutableStateOf("")
+    private val textState = androidx.compose.runtime.mutableStateOf("")
+    private var currentNotificationId: Int = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -72,19 +76,29 @@ class ReminderAlarmActivity : ComponentActivity() {
             )
         }
 
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-        val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
-        val notificationId = intent.getIntExtra(EXTRA_ID, 0)
+        applyIntent(intent)
 
         setContent {
             ElysiaTheme(darkTheme = true) {
                 AlarmScreen(
-                    eventTitle = title,
-                    message = text,
-                    onStop = { finishAlarm(notificationId) },
+                    eventTitle = titleState.value,
+                    message = textState.value,
+                    onStop = { finishAlarm(currentNotificationId) },
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIntent(intent)
+    }
+
+    private fun applyIntent(intent: android.content.Intent) {
+        titleState.value = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        textState.value = intent.getStringExtra(EXTRA_TEXT).orEmpty()
+        currentNotificationId = intent.getIntExtra(EXTRA_ID, 0)
     }
 
     private fun finishAlarm(notificationId: Int) {
@@ -92,7 +106,6 @@ class ReminderAlarmActivity : ComponentActivity() {
         if (notificationId != 0) {
             NotificationManagerCompat.from(this).cancel(notificationId)
         }
-        getSystemService(NotificationManager::class.java)?.cancelAll()
         finish()
     }
 
@@ -163,7 +176,7 @@ private fun AlarmScreen(eventTitle: String, message: String, onStop: () -> Unit)
                 ) {
                     ElysiaIcons.Sparkle(tint = Color(0xFFF7C3D8), modifier = Modifier.size(13.dp))
                     Text(
-                        text = "心 愿 提 醒",
+                        text = "流 光 提 醒",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFF7C3D8),

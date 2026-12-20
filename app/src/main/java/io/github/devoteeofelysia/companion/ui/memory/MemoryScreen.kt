@@ -106,6 +106,22 @@ fun MemoryTabContent(modifier: Modifier = Modifier) {
 
     var editing by remember { mutableStateOf<FactEntity?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+
+    val filteredFacts = remember(facts, query) {
+        val q = query.trim()
+        if (q.isEmpty()) facts
+        else facts.filter {
+            it.subject.contains(q, true) || it.predicate.contains(q, true) || it.objectText.contains(q, true)
+        }
+    }
+    val filteredSummaries = remember(summaries, query) {
+        val q = query.trim()
+        if (q.isEmpty()) summaries
+        else summaries.filter {
+            it.summaryText.contains(q, true) || it.emotionTone.contains(q, true)
+        }
+    }
 
     LazyColumn(
         modifier = modifier,
@@ -113,50 +129,92 @@ fun MemoryTabContent(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
                 item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, palette.cardBorder),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF28193F), Color(0xFF4C255E), Color(0xFF7D366B))
+                                )
+                            )
+                            .padding(horizontal = 16.dp, vertical = 15.dp),
                     ) {
                         Row(
-                            modifier = Modifier
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(palette.pillPinkBg, palette.pillPurpleBg)
-                                    )
-                                )
-                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = "长期事实 ${facts.size} · 窗口摘要 ${summaries.size}",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = "✦ 水晶记忆档案",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFB5D8),
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = "长期事实 ${facts.size} 条 · 窗口摘要 ${summaries.size} 篇",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFFFFF5FA),
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "全文检索 + 时间衰减 · 向量索引 $vectorCount 条",
+                                    text = "全文检索 + 时间衰减 + 语义向量 $vectorCount 条",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = Color(0xFFE6C5E6),
                                 )
                             }
-                            ElysiaIcons.Crystal(tint = MaterialTheme.colorScheme.primary)
+                            ElysiaIcons.Crystal(tint = Color(0xFFFFB5D8))
                         }
                     }
                 }
 
                 item {
-                    SectionTitle("长期事实")
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.capsuleBg,
+                        border = BorderStroke(1.dp, palette.capsuleBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ElysiaIcons.Search(tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(0.dp).padding(start = 8.dp))
+                            Box(Modifier.weight(1f)) {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = "检索长期事实或过往聊天摘要…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    )
+                                }
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
                 }
 
-                if (facts.isEmpty()) {
+                item {
+                    SectionTitle(if (query.isBlank()) "长期事实" else "长期事实（匹配 ${filteredFacts.size}）")
+                }
+
+                if (filteredFacts.isEmpty()) {
                     item {
                         ElysiaGlassCard {
                             Text(
-                                text = "还没有抽取到事实。多聊几句，她会记住的♪",
+                                text = if (query.isBlank()) "还没有抽取到事实。多聊几句，她会记住的♪" else "没有匹配的长期事实。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -164,7 +222,7 @@ fun MemoryTabContent(modifier: Modifier = Modifier) {
                     }
                 }
 
-                items(facts, key = { "f${it.id}" }) { fact ->
+                items(filteredFacts, key = { "f${it.id}" }) { fact ->
                     FactCard(
                         fact = fact,
                         onEdit = { editing = fact },
@@ -180,14 +238,14 @@ fun MemoryTabContent(modifier: Modifier = Modifier) {
                 }
 
                 item {
-                    SectionTitle("窗口摘要")
+                    SectionTitle(if (query.isBlank()) "窗口摘要" else "窗口摘要（匹配 ${filteredSummaries.size}）")
                 }
 
-                if (summaries.isEmpty()) {
+                if (filteredSummaries.isEmpty()) {
                     item {
                         ElysiaGlassCard {
                             Text(
-                                text = "窗口满 60 分钟后会自动生成摘要。",
+                                text = if (query.isBlank()) "窗口满 60 分钟后会自动生成摘要。" else "没有匹配的窗口摘要。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -195,7 +253,7 @@ fun MemoryTabContent(modifier: Modifier = Modifier) {
                     }
                 }
 
-                items(summaries, key = { "s${it.id}" }) { summary ->
+                items(filteredSummaries, key = { "s${it.id}" }) { summary ->
                     SummaryCard(summary)
                 }
 

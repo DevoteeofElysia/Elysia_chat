@@ -118,11 +118,21 @@ fun StudyScreen(
     var showNightDialog by remember { mutableStateOf(false) }
 
     var hasUsagePerm by remember { mutableStateOf(StudyMonitorService.hasUsageStatsPermission(context)) }
+    var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var hasExactPerm by remember { mutableStateOf(io.github.devoteeofelysia.companion.exact.ExactAlarmScheduler.canScheduleExactAlarms(context)) }
+    var hasBatteryIgnore by remember {
+        val pm = context.getSystemService(android.os.PowerManager::class.java)
+        mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) == true)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, ev ->
             if (ev == Lifecycle.Event.ON_RESUME) {
                 hasUsagePerm = StudyMonitorService.hasUsageStatsPermission(context)
+                hasOverlayPerm = Settings.canDrawOverlays(context)
+                hasExactPerm = io.github.devoteeofelysia.companion.exact.ExactAlarmScheduler.canScheduleExactAlarms(context)
+                val pm = context.getSystemService(android.os.PowerManager::class.java)
+                hasBatteryIgnore = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -618,6 +628,77 @@ fun StudyScreen(
                             onCheckedChange = { v -> store.updateConfig { it.copy(linkPetAndMemory = v) } },
                         )
                     }
+
+                    // 后台长期监控保活自检卡（v1.8.0）
+                    ElysiaGlassCard {
+                        val readyCount = listOf(hasUsagePerm, hasOverlayPerm, hasExactPerm, hasBatteryIgnore).count { it }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "后台长期保活自检",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            ElysiaPillBadge(
+                                text = if (readyCount == 4) "✦ 全部就绪 4/4" else "已就绪 $readyCount/4",
+                                containerColor = if (readyCount == 4) palette.pillTealBg else palette.pillPinkBg,
+                                contentColor = if (readyCount == 4) palette.pillTealFg else palette.pillPinkFg,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "已启用 2 分钟精准心跳续活与增量事件追踪；确保下方四项全绿，切后台数小时也能稳定拦截与提醒♪",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            KeepAliveStatusChip("使用情况访问", hasUsagePerm, openUsageSettings)
+                            KeepAliveStatusChip("悬浮窗拉起", hasOverlayPerm) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            android.net.Uri.parse("package:${context.packageName}"),
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                            KeepAliveStatusChip("精准定时续活", hasExactPerm) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                            .setData(android.net.Uri.parse("package:${context.packageName}"))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                            KeepAliveStatusChip("电池不受限制", hasBatteryIgnore) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                            android.net.Uri.parse("package:${context.packageName}"),
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }.onFailure {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -689,6 +770,34 @@ fun StudyScreen(
                 showNightDialog = false
                 Toast.makeText(context, "深夜守护已设为 %02d:%02d ♪".format(h, m), Toast.LENGTH_SHORT).show()
             },
+        )
+    }
+}
+
+@Composable
+private fun KeepAliveStatusChip(
+    label: String,
+    granted: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalElysiaPalette.current
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(999.dp),
+        color = if (granted) palette.pillTealBg else MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+        border = BorderStroke(
+            1.dp,
+            if (granted) palette.pillTealFg.copy(alpha = 0.28f) else MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+        ),
+    ) {
+        Text(
+            text = if (granted) "✓ $label" else "去开启 · $label",
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (granted) palette.pillTealFg else MaterialTheme.colorScheme.error,
         )
     }
 }

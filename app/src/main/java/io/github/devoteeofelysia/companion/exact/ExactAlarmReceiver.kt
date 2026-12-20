@@ -56,6 +56,7 @@ class ExactAlarmReceiver : BroadcastReceiver() {
                     ExactAlarmScheduler.KIND_CLASS_PRE -> handleClassPre(context, app, id)
                     ExactAlarmScheduler.KIND_CLASS_AUTO_STUDY -> handleClassAutoStudy(context, app, id)
                     ExactAlarmScheduler.KIND_STUDY_SCHEDULE -> handleStudySchedule(context, app)
+                    ExactAlarmScheduler.KIND_STUDY_WATCHDOG -> handleStudyWatchdog(context, app)
                     ExactAlarmScheduler.KIND_EARLY_WAKE -> handleEarlyWake(context, app)
                     ExactAlarmScheduler.KIND_NIGHT_GUARD -> handleNightGuard(context, app)
                 }
@@ -257,6 +258,20 @@ class ExactAlarmReceiver : BroadcastReceiver() {
         if (app.container.studyStore.config.value.scheduleEnabled) {
             StudyMonitorService.syncRunning(context)
             StudyMonitorService.scheduleNextAlarm(context, app.container.studyStore.config.value)
+        }
+    }
+
+    /** 自习室长后台守护心跳：若系统杀后台或 Doze 冻结轮询，每 2 分钟自动重新拉起监督服务。 */
+    private fun handleStudyWatchdog(context: Context, app: CompanionApp) {
+        val store = app.container.studyStore
+        val st = store.state.value
+        val cfg = store.config.value
+        val needRun = st.phase != StudyPhase.IDLE || cfg.scheduleEnabled
+        if (needRun) {
+            StudyMonitorService.syncRunning(context)
+            StudyMonitorService.scheduleWatchdog(context)
+        } else {
+            StudyMonitorService.cancelWatchdog(context)
         }
     }
 

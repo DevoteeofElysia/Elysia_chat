@@ -23,8 +23,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CourseEntity::class,
         FlashcardEntity::class,
         ExpenseEntity::class,
+        CourseGradeEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class ElysiaDatabase : RoomDatabase() {
@@ -42,6 +43,7 @@ abstract class ElysiaDatabase : RoomDatabase() {
     abstract fun courseDao(): CourseDao
     abstract fun flashcardDao(): FlashcardDao
     abstract fun expenseDao(): ExpenseDao
+    abstract fun courseGradeDao(): CourseGradeDao
 
     companion object {
         private const val NAME = "elysia.db"
@@ -168,9 +170,34 @@ abstract class ElysiaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `course_grade` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`credits` REAL NOT NULL, " +
+                        "`score` REAL NOT NULL, " +
+                        "`semester` TEXT NOT NULL, " +
+                        "`is_estimated` INTEGER NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_grade_semester` ON `course_grade` (`semester`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_grade_created_at` ON `course_grade` (`created_at`)")
+            }
+        }
+
         fun build(context: Context): ElysiaDatabase =
             Room.databaseBuilder(context, ElysiaDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                )
                 .build()
     }
 }

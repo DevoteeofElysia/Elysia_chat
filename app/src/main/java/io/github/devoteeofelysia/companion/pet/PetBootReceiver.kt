@@ -31,13 +31,12 @@ class PetBootReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext as? CompanionApp ?: return
 
-        // 1. 恢复系统级精准问候、早八/深夜守护、宿舍快捷栏与定时自习
+        // 1. 恢复系统级精准问候、早八/深夜守护、宿舍快捷栏、自习室监控与桌面小组件
         NotificationScheduler.ensureScheduled(context)
         LifeGuardPrefs.scheduleAlarms(context, app.container.lifeGuardPrefs.config.value)
         DormStealthManager.syncNotification(context)
-        if (app.container.studyStore.config.value.scheduleEnabled) {
-            StudyMonitorService.syncRunning(context)
-        }
+        StudyMonitorService.syncRunning(context)
+        io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
 
         // 2. 仅在开机/覆盖安装时恢复自启桌宠
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {

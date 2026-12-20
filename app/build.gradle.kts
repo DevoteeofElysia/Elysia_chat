@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.devoteeofelysia.companion"
         minSdk = 34
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.7.0"
+        versionCode = 16
+        versionName = "1.8.0"
     }
 
     signingConfigs {

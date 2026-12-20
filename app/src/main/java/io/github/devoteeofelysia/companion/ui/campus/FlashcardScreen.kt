@@ -571,36 +571,60 @@ fun FlashcardScreen(onBack: () -> Unit) {
     }
 
     if (showDeckList) {
+        var deckQuery by remember { mutableStateOf("") }
+        val filteredDeck = remember(allCards, deckQuery) {
+            val q = deckQuery.trim()
+            if (q.isEmpty()) allCards
+            else allCards.filter {
+                it.front.contains(q, ignoreCase = true) ||
+                    it.back.contains(q, ignoreCase = true) ||
+                    it.tag.contains(q, ignoreCase = true)
+            }
+        }
         AlertDialog(
             onDismissRequest = { showDeckList = false },
             title = { Text("全部复习闪卡（${allCards.size}）", fontWeight = FontWeight.Bold) },
             text = {
-                if (allCards.isEmpty()) {
-                    Text("暂无闪卡")
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.height(320.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(allCards, key = { it.id }) { c ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = palette.cardBg,
-                                border = BorderStroke(1.dp, palette.cardBorder),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (allCards.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = deckQuery,
+                            onValueChange = { deckQuery = it },
+                            placeholder = { Text("搜索知识点、答案或课程标签…", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (filteredDeck.isEmpty()) {
+                        Text(
+                            if (allCards.isEmpty()) "暂无闪卡" else "没找到匹配「$deckQuery」的闪卡哦",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.height(300.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(filteredDeck, key = { it.id }) { c ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = palette.cardBg,
+                                    border = BorderStroke(1.dp, palette.cardBorder),
                                 ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                                        Text(c.front, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text("${c.tag} · 间隔 ${c.intervalDays} 天", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    TextButton(onClick = {
-                                        scope.launch { withContext(Dispatchers.IO) { dao.deleteById(c.id) } }
-                                    }) {
-                                        Text("删", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                                            Text(c.front, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text("${c.tag} · 间隔 ${c.intervalDays} 天", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        TextButton(onClick = {
+                                            scope.launch { withContext(Dispatchers.IO) { dao.deleteById(c.id) } }
+                                        }) {
+                                            Text("删", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                        }
                                     }
                                 }
                             }

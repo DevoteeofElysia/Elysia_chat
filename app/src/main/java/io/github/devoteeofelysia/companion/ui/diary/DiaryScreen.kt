@@ -232,50 +232,93 @@ fun DiaryTabContent(
 private fun DiaryCard(entry: EmotionDiaryEntity, onClick: () -> Unit) {
     val palette = LocalElysiaPalette.current
     val isAuto = entry.entryType == "auto"
+    val parts = entry.diaryDate.split("-")
+    val monthDay = if (parts.size >= 3) "${parts[1]}/${parts[2]}" else entry.diaryDate
+    val yearLabel = if (parts.size >= 3) parts[0] else ""
+    val ribbonColor = when {
+        entry.moodIntensity >= 5 -> Color(0xFFE85B96)
+        entry.moodIntensity >= 4 -> Color(0xFFA974E8)
+        entry.moodIntensity >= 3 -> Color(0xFFE691B8)
+        else -> Color(0xFF6DA6D8)
+    }
+    val paperBg = if (palette.isDark) Color(0xFF231936) else Color(0xFFFFFCF9)
 
-    ElysiaGlassCard(onClick = onClick) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = paperBg,
+        border = BorderStroke(1.dp, ribbonColor.copy(alpha = if (palette.isDark) 0.38f else 0.26f)),
+        shadowElevation = if (palette.isDark) 0.dp else 2.dp,
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // 左侧邮戳式日期徽章
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ribbonColor.copy(alpha = if (palette.isDark) 0.22f else 0.13f),
+                border = BorderStroke(1.dp, ribbonColor.copy(alpha = 0.42f)),
             ) {
-                Text(
-                    text = entry.diaryDate,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.subtitleColor,
-                )
-                ElysiaPillBadge(
-                    text = if (isAuto) "爱莉记录" else "亲手写下",
-                    containerColor = if (isAuto) palette.pillPinkBg else palette.pillTealBg,
-                    contentColor = if (isAuto) palette.pillPinkFg else palette.pillTealFg,
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = monthDay,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (palette.isDark) Color(0xFFFFD8EC) else ribbonColor,
+                    )
+                    if (yearLabel.isNotBlank()) {
+                        Text(
+                            text = yearLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "✦".repeat(entry.moodIntensity.coerceIn(1, 5)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ribbonColor,
+                    )
+                }
             }
-            Text(
-                text = "✦".repeat(entry.moodIntensity.coerceIn(0, 5)) +
-                    "✧".repeat((5 - entry.moodIntensity).coerceIn(0, 5)),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = entry.moodLabel,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (entry.note.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = entry.note,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+
+            // 右侧花笺手账内容区
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = entry.moodLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    ElysiaPillBadge(
+                        text = if (isAuto) "✿ 爱莉摘录" else "✎ 亲手写下",
+                        containerColor = if (isAuto) palette.pillPinkBg else palette.pillTealBg,
+                        contentColor = if (isAuto) palette.pillPinkFg else palette.pillTealFg,
+                    )
+                }
+                if (entry.note.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = entry.note,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

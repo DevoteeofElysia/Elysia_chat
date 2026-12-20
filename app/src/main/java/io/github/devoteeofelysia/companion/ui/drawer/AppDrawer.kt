@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -40,6 +42,8 @@ object Screens {
     const val TIMETABLE = "timetable"
     const val FLASHCARD = "flashcard"
     const val EXPENSE = "expense"
+    const val GPA_REPORT = "gpa_report"
+    const val LORE_BOOK = "lore_book"
     const val STUDY = "study"
     const val REMINDER = "reminder"
     const val COST = "cost"
@@ -66,6 +70,7 @@ fun AppDrawerContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 14.dp)
         ) {
             // 顶部爱莉水晶名片卡
@@ -133,6 +138,12 @@ fun AppDrawerContent(
                 }
                 DrawerEntry("流光账本", current == Screens.EXPENSE, { onSelect(Screens.EXPENSE) }) { tint ->
                     ElysiaIcons.Coin(tint)
+                }
+                DrawerEntry("学业成长", current == Screens.GPA_REPORT, { onSelect(Screens.GPA_REPORT) }) { tint ->
+                    ElysiaIcons.Sparkle(tint)
+                }
+                DrawerEntry("乐土典藏", current == Screens.LORE_BOOK, { onSelect(Screens.LORE_BOOK) }) { tint ->
+                    ElysiaIcons.Crystal(tint)
                 }
                 DrawerEntry("灵感开销", current == Screens.COST, { onSelect(Screens.COST) }) { tint ->
                     ElysiaIcons.Coin(tint)

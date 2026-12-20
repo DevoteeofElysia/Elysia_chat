@@ -85,45 +85,71 @@ fun CostScreen(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ElysiaGlassCard {
-                    Text(
-                        text = "今日额度",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = money(daily) + " / " + money(budget),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                    ) {
+                // 深莓紫-玫瑰星海主预算仪表盘
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF211638), Color(0xFF42225A), Color(0xFF703165))
+                            )
+                        )
+                        .padding(horizontal = 18.dp, vertical = 18.dp),
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "✦ 今日灵感预算",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFFFB5D8),
+                                fontWeight = FontWeight.Bold,
+                            )
+                            val pct = (ratio * 100).toInt()
+                            Text(
+                                text = "已用 $pct%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFFDCEB),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = money(daily),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFFFF5FA),
+                        )
+                        Text(
+                            text = "今日上限 ${money(budget)} · 本月累计 ${money(month)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFE7C7E8),
+                        )
+                        Spacer(Modifier.height(12.dp))
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(ratio)
-                                .fillMaxHeight()
-                                .background(Brush.horizontalGradient(listOf(PinkPrimary, IrisPurple)))
-                        )
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.White.copy(alpha = 0.16f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(ratio.coerceAtLeast(if (daily > 0) 0.03f else 0f))
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Brush.horizontalGradient(listOf(Color(0xFFFF8BC5), Color(0xFFB386F8))))
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "本月累计 " + money(month),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
 
                 Text(
-                    text = "今日分模块",
+                    text = "今日分模块消耗",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -132,38 +158,57 @@ fun CostScreen(onBack: () -> Unit) {
                 if (modules.isEmpty()) {
                     ElysiaGlassCard {
                         Text(
-                            text = "今天还没有产生费用。",
+                            text = "今天还没有产生费用，和爱莉聊聊天就会实时统计哦♪",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 } else {
+                    val totalToday = modules.sumOf { it.cost }.coerceAtLeast(0.00001)
                     ElysiaGlassCard {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             modules.forEach { usage ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
+                                val share = (usage.cost / totalToday).toFloat().coerceIn(0.04f, 1f)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = moduleLabel(usage.module),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "输入 ${usage.promptTokens} · 输出 ${usage.completionTokens} tokens",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.outline,
+                                            )
+                                        }
                                         Text(
-                                            text = moduleLabel(usage.module),
+                                            text = money(usage.cost),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text = "输入 ${usage.promptTokens} · 输出 ${usage.completionTokens} tokens",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.outline,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
-                                    Text(
-                                        text = money(usage.cost),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(share)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(Brush.horizontalGradient(listOf(PinkPrimary, IrisPurple)))
+                                        )
+                                    }
                                 }
                             }
                         }

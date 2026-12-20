@@ -105,6 +105,7 @@ fun DdlScreen(onBack: () -> Unit) {
     val allDdls by ddlDao.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val campusCfg by campusPrefs.config.collectAsStateWithLifecycle()
     val alertPolicy by app.container.alertPolicy.policy.collectAsStateWithLifecycle()
+    val palette = LocalElysiaPalette.current
 
     var hasCalPerm by remember { mutableStateOf(CalendarSyncManager.hasPermissions(context)) }
     var filterMode by remember { mutableIntStateOf(0) } // 0=待办, 1=日历同步, 2=已完成
@@ -172,6 +173,7 @@ fun DdlScreen(onBack: () -> Unit) {
                     CampusAlarmScheduler.scheduleDdl(context, finalItem)
                 }
             }
+            io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
             if (nextDone) {
                 app.container.petStore.applyInteraction(affectionDelta = 10, moodDelta = 12)
                 ElysiaPetOverlayService.notifyAppEvent(context, PetTrigger.STUDY_COMPLETE)
@@ -189,6 +191,7 @@ fun DdlScreen(onBack: () -> Unit) {
                 }
                 ddlDao.deleteById(item.id)
             }
+            io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
             snackbar.showSnackbar("已删除《${item.title}》")
         }
     }
@@ -205,6 +208,7 @@ fun DdlScreen(onBack: () -> Unit) {
             val count = withContext(Dispatchers.IO) {
                 CalendarSyncManager.importUpcomingEvents(context, ddlDao)
             }
+            io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
             snackbar.showSnackbar(
                 if (count > 0) "已从手机自带日历导入 $count 条日程并开启精准提醒 ♪"
                 else "未来 30 天内没有新的日历日程需要导入～"
@@ -291,7 +295,7 @@ fun DdlScreen(onBack: () -> Unit) {
                             text = headerText,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF6E497A),
+                            color = palette.subtitleColor,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChipPill("待办 ${pendingList.size}", filterMode == 0) {
@@ -316,8 +320,8 @@ fun DdlScreen(onBack: () -> Unit) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(18.dp),
-                            color = Color.White.copy(alpha = 0.84f),
-                            border = BorderStroke(1.dp, Color(0x28E0729E)),
+                            color = palette.cardBg,
+                            border = BorderStroke(1.dp, palette.cardBorder),
                         ) {
                             Column(
                                 modifier = Modifier.padding(vertical = 26.dp, horizontal = 18.dp),
@@ -327,13 +331,13 @@ fun DdlScreen(onBack: () -> Unit) {
                                     text = if (filterMode == 2) "还没有划掉的 DDL 呢♪" else "这一段干干净净的，好安心呀♪",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF5A3764),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = "点右上角「+」添加死线，或点下方从手机日历一键导入",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF8A6994),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -397,6 +401,7 @@ fun DdlScreen(onBack: () -> Unit) {
                             }
                         }
                         CampusAlarmScheduler.scheduleDdl(context, saved)
+                        io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
                         val modeStr = AlertMode.label(alertPolicy.effectiveMode(alertMode))
                         if (saved.calendarEventId != null) {
                             "已保存《$title》（$modeStr · 已同步手机日历）♪"

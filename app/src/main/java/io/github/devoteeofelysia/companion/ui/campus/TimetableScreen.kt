@@ -162,6 +162,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                     replaceExisting = true,
                 )
             }
+            io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
             snackbar.showSnackbar(
                 if (count > 0) "已从手机日历「$calName」搬来 $count 节课并校准作息时间 ♪"
                 else "「$calName」里暂未找到可导入的课程日程哦～"
@@ -531,6 +532,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+                    io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
                     snackbar.showSnackbar("作息时间已更新，课表与课前提醒已自动同步 ♪")
                 }
             },
@@ -552,6 +554,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                             CampusAlarmScheduler.cancelCourse(context, target.id)
                             courseDao.deleteById(target.id)
                         }
+                        io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
                         snackbar.showSnackbar("已删除课程《${target.name}》")
                     }
                 }
@@ -582,6 +585,7 @@ fun TimetableScreen(onBack: () -> Unit) {
                             cfg.classAutoStudyLock,
                         )
                     }
+                    io.github.devoteeofelysia.companion.widget.EternalWidgetProvider.refreshAll(context)
                     val alertHint = AlertMode.label(alertPolicy.effectiveMode(alertPolicy.classAlertMode))
                     snackbar.showSnackbar("已保存《${entity.name}》（左侧时间栏已同步 · 课前提醒：$alertHint）♪")
                 }

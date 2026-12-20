@@ -165,7 +165,7 @@ class PetDialogueEngine(
             )
 
             PetTrigger.EVENT_REMINDER -> listOf(
-                WeightedLine("叭叭——！心愿提醒到时间啦，别忘掉约好的事哦♪", 15),
+                WeightedLine("叭叭——！流光日程到时间啦，别忘掉约好的事哦♪", 15),
                 WeightedLine("时间到啦♪ 爱莉准时吹响小喇叭叫你咯！", 14),
             )
 

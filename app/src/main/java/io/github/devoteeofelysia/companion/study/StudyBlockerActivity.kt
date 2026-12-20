@@ -4,6 +4,8 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
+import io.github.devoteeofelysia.companion.data.settings.SettingsStore
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,21 +61,30 @@ import kotlinx.coroutines.delay
  */
 class StudyBlockerActivity : ComponentActivity() {
 
+    private var appNameState = mutableStateOf("分心应用")
+    private var quoteState = mutableStateOf(StudyStore.URGE_QUOTES.first())
+    private var isOverstayState = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyIntent(intent)
         val app = application as CompanionApp
         val store = app.container.studyStore
-        val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: "分心应用"
-        val quote = intent.getStringExtra(EXTRA_QUOTE) ?: StudyStore.URGE_QUOTES.first()
-        val isOverstay = intent.getBooleanExtra(EXTRA_OVERSTAY, false)
 
         setContent {
-            ElysiaTheme {
+            val themeMode by app.container.settings.themeMode
+                .collectAsStateWithLifecycle(initialValue = SettingsStore.THEME_SYSTEM)
+            val darkTheme = when (themeMode) {
+                SettingsStore.THEME_LIGHT -> false
+                SettingsStore.THEME_DARK -> true
+                else -> isSystemInDarkTheme()
+            }
+            ElysiaTheme(darkTheme = darkTheme) {
                 StudyBlockerScreen(
                     store = store,
-                    blockedAppName = appName,
-                    quote = quote,
-                    isOverstay = isOverstay,
+                    blockedAppName = appNameState.value,
+                    quote = quoteState.value,
+                    isOverstay = isOverstayState.value,
                     onGoStudy = {
                         startActivity(
                             Intent(this, MainActivity::class.java).apply {
@@ -91,6 +102,18 @@ class StudyBlockerActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIntent(intent)
+    }
+
+    private fun applyIntent(intent: Intent?) {
+        appNameState.value = intent?.getStringExtra(EXTRA_APP_NAME) ?: "分心应用"
+        quoteState.value = intent?.getStringExtra(EXTRA_QUOTE) ?: StudyStore.URGE_QUOTES.first()
+        isOverstayState.value = intent?.getBooleanExtra(EXTRA_OVERSTAY, false) ?: false
     }
 
     companion object {

@@ -81,3 +81,19 @@ data class ExpenseEntity(
     @ColumnInfo(name = "month_key") val monthKey: String,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
 )
+
+/** 课程成绩与学分记录（GPA 绩点测算与目标推演）。 */
+@Entity(
+    tableName = "course_grade",
+    indices = [Index("semester"), Index("created_at")],
+)
+data class CourseGradeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val credits: Double,
+    /** 0.0..100.0 百分制成绩 */
+    val score: Double,
+    val semester: String = "本学期",
+    @ColumnInfo(name = "is_estimated") val isEstimated: Boolean = false,
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+)

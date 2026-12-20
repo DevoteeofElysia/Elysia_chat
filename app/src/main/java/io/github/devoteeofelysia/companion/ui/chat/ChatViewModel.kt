@@ -14,6 +14,7 @@ import io.github.devoteeofelysia.companion.data.remote.StreamEvent
 import io.github.devoteeofelysia.companion.data.remote.SystemPrompt
 import io.github.devoteeofelysia.companion.data.repo.ChatRepository
 import io.github.devoteeofelysia.companion.data.settings.SettingsStore
+import io.github.devoteeofelysia.companion.persona.ElysiaLoreRetriever
 import io.github.devoteeofelysia.companion.pet.ElysiaPetOverlayService
 import io.github.devoteeofelysia.companion.pet.PetTrigger
 import java.io.IOException
@@ -263,7 +264,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             usage = null
 
             val model = _ui.value.model
-            val history = repo.history(sessionId = userMessage.sessionId, limit = 16)
+            val history = repo.history(sessionId = userMessage.sessionId, limit = 20)
                 .filter { it.content.isNotBlank() }
             val stickersLeft = (SettingsStore.DAILY_STICKER_LIMIT - settings.stickerCount(container.today()))
                 .coerceAtLeast(0)
@@ -277,10 +278,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             var lastFlush = 0L
 
             try {
+                val recentUserTexts = history.filter { it.role == "user" }.takeLast(3).map { it.content }
+                val loreBlock = ElysiaLoreRetriever.retrieve(
+                    currentUserText = userMessage.content,
+                    recentTexts = recentUserTexts,
+                )
                 val injection = runCatching { container.memoryInjector.build(userMessage.content) }
                     .getOrDefault("")
                 val systemPrompt = buildString {
                     append(SystemPrompt.build(stickersLeft))
+                    if (loreBlock.isNotBlank()) {
+                        appendLine()
+                        appendLine()
+                        append(loreBlock)
+                    }
                     if (injection.isNotBlank()) {
                         appendLine()
                         appendLine()
@@ -288,9 +299,21 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         append(injection)
                     }
                 }
+                val antiDriftAnchor = ElysiaLoreRetriever.buildAntiDriftAnchor(
+                    historySize = history.size,
+                    currentUserText = userMessage.content,
+                )
                 val messages = buildList {
                     add(ChatMessageDto("system", systemPrompt))
-                    history.forEach { add(ChatMessageDto(it.role, it.content)) }
+                    if (history.size >= 2) {
+                        history.dropLast(1).forEach { add(ChatMessageDto(it.role, it.content)) }
+                        // 防长对话人设遗忘：紧贴最新一条用户消息前注入极简真我锚点
+                        add(ChatMessageDto("system", antiDriftAnchor))
+                        val latest = history.last()
+                        add(ChatMessageDto(latest.role, latest.content))
+                    } else {
+                        history.forEach { add(ChatMessageDto(it.role, it.content)) }
+                    }
                 }
                 container.client.streamChat(model = model, messages = messages, maxTokens = 800).collect { event ->
                     when (event) {

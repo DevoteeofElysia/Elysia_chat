@@ -99,3 +99,21 @@ interface ExpenseDao {
     @Query("DELETE FROM expense_record WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+@Dao
+interface CourseGradeDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: CourseGradeEntity): Long
+
+    @Update
+    suspend fun update(item: CourseGradeEntity)
+
+    @Query("SELECT * FROM course_grade ORDER BY created_at DESC")
+    fun observeAll(): Flow<List<CourseGradeEntity>>
+
+    @Query("SELECT * FROM course_grade ORDER BY created_at DESC")
+    suspend fun listAll(): List<CourseGradeEntity>
+
+    @Query("DELETE FROM course_grade WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
